@@ -1,0 +1,150 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Modern Scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: #090a0f;
+}
+::-webkit-scrollbar-thumb {
+  background: #272b38;
+  border-radius: 9999px;
+  border: 2px solid #090a0f;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #e11d48;
+}
+
+/* Ambient Animations */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.animate-fade-in {
+  animation: fadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes pulseGlow {
+  0%, 100% {
+    opacity: 0.15;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.25;
+    transform: scale(1.05);
+  }
+}
+.animate-ambient-glow {
+  animation: pulseGlow 8s ease-in-out infinite;
+}
+
+@keyframes spinFast {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.animate-spin-fast {
+  animation: spinFast 0.8s linear infinite;
+}
+
+/* Glassmorphism Classes */
+.glass-nav {
+  background: rgba(10, 11, 16, 0.82);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.glass-card {
+  background: rgba(18, 21, 32, 0.68);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.glass-dropdown {
+  background: rgba(13, 15, 21, 0.96);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.glass-pill {
+  background: rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.glass-pill:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(225, 29, 72, 0.45);
+}
+
+.search-input-focus:focus {
+  box-shadow: 0 0 25px rgba(225, 29, 72, 0.35);
+  border-color: #f43f5e;
+  background: rgba(18, 21, 32, 0.95);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Responsive Adaptive Media Grids across all monitor resolutions */
+.media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(clamp(138px, 14.5vw, 205px), 1fr));
+  gap: clamp(0.85rem, 1.4vw, 1.5rem);
+}
+
+.cast-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(clamp(125px, 12vw, 175px), 1fr));
+  gap: clamp(0.75rem, 1.2vw, 1.15rem);
+}
+
+.episode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 0.5rem;
+}
+
+/* Fluid Hero Banner scaled to viewport */
+.hero-banner {
+  min-height: 290px;
+  height: clamp(320px, 46vh, 560px);
+}
+
+/* Fluid Video Player sized to fit cleanly on any screen height (720p laptops to 4K monitors) */
+.player-shell {
+  width: 100%;
+  max-width: min(100%, calc((100vh - 210px) * 16 / 9));
+  aspect-ratio: 16 / 9;
+  min-height: 220px;
+}
+
+.player-shell-theater {
+  width: 100%;
+  max-width: 100%;
+  max-height: calc(100vh - 150px);
+  aspect-ratio: 16 / 9;
+  min-height: 240px;
+}
+
+.line-clamp-3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

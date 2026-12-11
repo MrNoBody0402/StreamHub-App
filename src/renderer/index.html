@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en" class="dark scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StreamHUB</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo-icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="bg-[#07080c] text-zinc-100 min-h-screen flex flex-col font-sans selection:bg-rose-500 selection:text-white antialiased relative overflow-x-hidden">
+
+  <!-- Ambient Background Glow -->
+  <div class="fixed top-0 left-1/2 -translate-x-1/2 w-[min(90vw,780px)] h-[360px] bg-rose-600/10 blur-[150px] pointer-events-none -z-10 rounded-full animate-ambient-glow"></div>
+
+  <!-- Glassmorphic App Header -->
+  <header class="sticky top-0 z-50 glass-nav shadow-glass">
+    <div class="w-full max-w-[1800px] mx-auto px-3 sm:px-6 lg:px-8 2xl:px-12 py-3 flex flex-wrap items-center justify-between gap-3">
+
+      <!-- Left: App History Controls & Branding -->
+      <div class="flex items-center gap-2.5 sm:gap-4">
+        <div class="flex items-center gap-1">
+          <button id="nav-back-btn" type="button" title="Back" class="p-2 rounded-xl glass-pill text-zinc-300 hover:text-white disabled:opacity-35 disabled:pointer-events-none transition" aria-label="Go back">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7" />
+            </svg>
+          </button>
+          <button id="nav-forward-btn" type="button" title="Forward" class="hidden sm:inline-flex p-2 rounded-xl glass-pill text-zinc-300 hover:text-white disabled:opacity-35 disabled:pointer-events-none transition" aria-label="Go forward">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        </div>
+
+        <a href="#/" class="group flex items-center gap-2.5 active:scale-95 transition transform duration-200" title="StreamHUB Home">
+          <div class="relative shrink-0">
+            <img src="/assets/logo-icon.svg" alt="StreamHUB" class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl shadow-glow-sm group-hover:scale-105 transition duration-300" />
+            <div class="absolute -inset-1 bg-gradient-to-r from-rose-500 to-amber-500 rounded-xl blur opacity-0 group-hover:opacity-40 transition duration-300 -z-10"></div>
+          </div>
+          <span class="font-display font-black text-xl sm:text-2xl tracking-wider bg-gradient-to-r from-white via-zinc-100 to-zinc-300 bg-clip-text text-transparent">
+            STREAM<span class="bg-gradient-to-r from-rose-500 to-amber-500 bg-clip-text text-transparent">HUB</span>
+          </span>
+        </a>
+      </div>
+
+      <!-- Center Navigation -->
+      <nav aria-label="Main navigation" class="order-3 md:order-2 w-full md:w-auto flex items-center gap-1 overflow-x-auto no-scrollbar pt-1 md:pt-0">
+        <a href="#/" data-nav="all" class="nav-type-link px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">Explore</a>
+        <a href="#/?type=movie" data-nav="movie" class="nav-type-link px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">Movies</a>
+        <a href="#/?type=tv" data-nav="tv" class="nav-type-link px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">TV Series</a>
+      </nav>
+
+      <!-- Right: Watchlist, Anti-Ad Shield, Fullscreen, Search -->
+      <div class="order-2 md:order-3 flex items-center gap-2 sm:gap-2.5 flex-grow sm:flex-grow-0 justify-end">
+        <button id="adblock-btn" type="button" title="Anti-Ad Shield (Click to toggle)" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 text-xs font-bold transition border border-emerald-500/35 shadow-sm active:scale-95 shrink-0">
+          <span>🛡️</span>
+          <span class="hidden lg:inline">Anti-Ad</span>
+          <span id="adblock-count" class="px-1.5 py-0.2 text-[10px] font-extrabold rounded-full bg-emerald-500/25 text-emerald-200">ON</span>
+        </button>
+
+        <a href="#/watchlist" class="relative group flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 text-xs font-bold text-zinc-200 hover:text-white transition border border-white/10 hover:border-rose-500/40 shadow-sm active:scale-95 shrink-0">
+          <span class="text-rose-500 group-hover:scale-110 transition transform">❤️</span>
+          <span class="hidden sm:inline">Watchlist</span>
+          <span id="nav-watchlist-count" class="hidden px-1.5 py-0.2 text-[10px] font-extrabold rounded-full bg-rose-600 text-white shadow-sm">0</span>
+        </a>
+
+        <button id="fullscreen-btn" type="button" title="Toggle Fullscreen (F11)" class="p-2 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-white/10 hover:border-rose-500/40 transition shrink-0" aria-label="Toggle Fullscreen">
+          <svg id="fullscreen-enter-icon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-5h-4m4 0v4m0-4l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5h-4m4 0v-4m0 4l-5-5" />
+          </svg>
+          <svg id="fullscreen-exit-icon" class="w-4 h-4 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 9V4H4m0 0l5 5M15 9V4h5m0 0l-5 5M9 15v5H4m0 0l5-5m6 0l5 5m0 0v-5h-5" />
+          </svg>
+        </button>
+
+        <form id="search-form" class="relative flex items-center gap-1.5 flex-grow sm:flex-grow-0 min-w-0">
+          <div class="relative w-full sm:w-52 md:w-64 lg:w-72 xl:w-80">
+            <input
+              type="text"
+              id="search-input"
+              placeholder="Search titles..."
+              autocomplete="off"
+              class="search-input-focus bg-zinc-900/90 text-white pl-9 pr-8 py-2 rounded-xl border border-white/10 focus:outline-none w-full text-xs font-medium placeholder-zinc-500 transition-all duration-300"
+            />
+            <div class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">
+              <svg id="search-icon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+              <svg id="search-spinner" class="w-3.5 h-3.5 text-rose-500 animate-spin-fast hidden" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+              </svg>
+            </div>
+            <span class="hidden lg:flex absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[9px] font-mono text-zinc-500 bg-zinc-800/80 rounded border border-white/5 pointer-events-none">/</span>
+            <div id="search-dropdown" class="hidden absolute left-0 right-0 top-full mt-2 glass-dropdown rounded-2xl shadow-2xl overflow-hidden z-50 max-h-[380px] overflow-y-auto divide-y divide-white/5"></div>
+          </div>
+
+          <button type="submit" id="search-btn" class="bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-bold px-3.5 py-2 rounded-xl text-xs transition duration-200 active:scale-95 shadow-glow-sm shrink-0">
+            Search
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Scrollable Genre Shortcuts -->
+    <div class="border-t border-white/5 bg-zinc-950/50 backdrop-blur-md">
+      <div id="genre-bar" aria-label="Browse by genre" class="w-full max-w-[1800px] mx-auto px-3 sm:px-6 lg:px-8 2xl:px-12 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar text-xs font-semibold">
+        <span class="text-[11px] font-bold text-zinc-400 uppercase tracking-wider shrink-0 mr-1">Genres</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Dynamic App Content -->
+  <main id="app-main" class="w-full max-w-[1800px] mx-auto px-3 sm:px-6 lg:px-8 2xl:px-12 py-5 sm:py-7 flex-grow"></main>
+
+  <!-- Footer -->
+  <footer class="mt-auto border-t border-white/5 bg-zinc-950/70 backdrop-blur-xl">
+    <div class="w-full max-w-[1800px] mx-auto px-3 sm:px-6 lg:px-8 2xl:px-12 py-7">
+      <div class="flex flex-col md:flex-row items-center justify-between gap-4 text-center md:text-left">
+        <div class="flex flex-col gap-1.5">
+          <div class="flex items-center justify-center md:justify-start gap-2">
+            <img src="/assets/logo-icon.svg" alt="StreamHUB" class="w-6 h-6 rounded-lg shadow-sm" />
+            <span class="font-display font-black text-base tracking-wider text-white">
+              STREAM<span class="bg-gradient-to-r from-rose-500 to-amber-500 bg-clip-text text-transparent">HUB</span>
+            </span>
+          </div>
+          <p class="text-xs text-zinc-400 max-w-md">
+            Desktop streaming directory powered by TMDB. Browse popular movies, trending TV series, and cast profiles.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-5 text-xs text-zinc-400 font-medium">
+          <a href="#/" class="hover:text-rose-400 transition">Explore</a>
+          <a href="#/?type=movie" class="hover:text-rose-400 transition">Movies</a>
+          <a href="#/?type=tv" class="hover:text-rose-400 transition">TV Series</a>
+          <a href="#/watchlist" class="hover:text-rose-400 transition">Watchlist</a>
+        </div>
+
+        <div class="text-xs text-zinc-400 flex flex-col items-center md:items-end gap-1">
+          <span>Data provided by <button id="tmdb-link-btn" type="button" class="text-rose-400 hover:underline font-semibold">TMDB API</button></span>
+          <span class="text-[11px] text-zinc-500">StreamHUB Desktop App · No files hosted locally</span>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Custom Confirm Modal (used for Clear Watchlist) -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-dropdown rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-white/10">
+      <h3 class="font-display font-bold text-lg text-white mb-2">Clear Watchlist?</h3>
+      <p class="text-xs text-zinc-300 leading-relaxed mb-5">Are you sure you want to remove all saved titles from your watchlist?</p>
+      <div class="flex items-center justify-end gap-2.5">
+        <button id="confirm-cancel-btn" type="button" class="px-4 py-2 rounded-xl glass-pill text-xs font-bold text-zinc-300 hover:text-white">Cancel</button>
+        <button id="confirm-ok-btn" type="button" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white shadow-glow-sm">Clear All</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/components.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

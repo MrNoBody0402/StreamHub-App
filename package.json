@@ -1,0 +1,71 @@
+{
+  "name": "streamhub-desktop",
+  "version": "1.0.0",
+  "description": "StreamHUB standalone desktop application for discovering and watching movies and TV series.",
+  "main": "src/main/main.js",
+  "scripts": {
+    "build:css": "tailwindcss -i ./src/renderer/input.css -o ./src/renderer/styles.css --minify",
+    "start": "npm run build:css && electron .",
+    "dev": "electron .",
+    "build:win": "npm run build:css && electron-builder --win",
+    "build:dir": "npm run build:css && electron-builder --win --dir"
+  },
+  "keywords": [
+    "streamhub",
+    "movies",
+    "tv",
+    "electron",
+    "desktop"
+  ],
+  "author": "Denzel",
+  "license": "ISC",
+  "build": {
+    "appId": "com.streamhub.desktop",
+    "productName": "StreamHUB",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png"
+    },
+    "portable": {
+      "artifactName": "StreamHUB-${version}-Portable.${ext}"
+    },
+    "nsis": {
+      "artifactName": "StreamHUB-${version}-Setup.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "StreamHUB"
+    }
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12",
+    "tailwindcss": "^3.4.17"
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3"
+  }
+}

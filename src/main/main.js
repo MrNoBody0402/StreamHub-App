@@ -1,0 +1,460 @@
+const { app, BrowserWindow, Menu, ipcMain, screen, session, shell } = require('electron');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const { URL } = require('node:url');
+const tmdb = require('./tmdbService');
+const { AntiAdShield, isExtraAdHost } = require('./adBlocker');
+
+const PREFERRED_PORT = 45821;
+const RENDERER_DIR = path.resolve(__dirname, '../renderer');
+const ASSETS_DIR = path.resolve(__dirname, '../../assets');
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json; charset=utf-8',
+};
+
+let mainWindow = null;
+let server = null;
+let serverBaseUrl = '';
+let antiAdShield = null;
+let statsEmitTimer = null;
+
+function getStateFilePath() {
+  return path.join(app.getPath('userData'), 'streamhub-state.json');
+}
+
+function readPersistedState() {
+  try {
+    const raw = fs.readFileSync(getStateFilePath(), 'utf-8');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePersistedState(partial) {
+  try {
+    const current = readPersistedState();
+    const next = { ...current, ...partial };
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    fs.writeFileSync(getStateFilePath(), JSON.stringify(next, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('Failed to persist state:', err.message);
+  }
+}
+
+function sendJson(res, statusCode, payload) {
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(JSON.stringify(payload));
+}
+
+function serveStaticFile(res, baseDir, relPath) {
+  const safePath = path.normalize(path.join(baseDir, relPath));
+  if (!safePath.startsWith(baseDir)) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
+
+  fs.readFile(safePath, (err, content) => {
+    if (err) {
+      res.writeHead(404);
+      res.end('Not Found');
+      return;
+    }
+    const ext = path.extname(safePath).toLowerCase();
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+    });
+    res.end(content);
+  });
+}
+
+function startLocalServer() {
+  return new Promise((resolve, reject) => {
+    const requestHandler = async (req, res) => {
+      try {
+        const reqUrl = new URL(req.url, 'http://127.0.0.1');
+        const pathname = reqUrl.pathname;
+
+        if (pathname === '/api/home') {
+          const data = await tmdb.getHomeData({
+            query: reqUrl.searchParams.get('q') || '',
+            genre: reqUrl.searchParams.get('genre') || '',
+            typeFilter: reqUrl.searchParams.get('type') || 'all',
+            page: reqUrl.searchParams.get('page') || 1,
+          });
+          return sendJson(res, 200, data);
+        }
+
+        const watchMatch = pathname.match(/^\/api\/watch\/(movie|tv)\/(\d+)$/);
+        if (watchMatch) {
+          const [, mediaType, tmdbId] = watchMatch;
+          const data = await tmdb.getWatchData(
+            mediaType,
+            Number(tmdbId),
+            reqUrl.searchParams.get('season') || 1,
+            reqUrl.searchParams.get('episode') || 1
+          );
+          return sendJson(res, 200, data);
+        }
+
+        const recMatch = pathname.match(/^\/api\/recommendations\/(movie|tv)\/(\d+)$/);
+        if (recMatch) {
+          const [, mediaType, tmdbId] = recMatch;
+          const page = Math.max(1, Number.parseInt(reqUrl.searchParams.get('page') || '2', 10) || 2);
+          const data = await tmdb.getMediaRecommendations(mediaType, Number(tmdbId), page);
+          if (!data) {
+            return sendJson(res, 502, { error: 'Could not load recommendations.' });
+          }
+          return sendJson(res, 200, data);
+        }
+
+        const actorMatch = pathname.match(/^\/api\/actor\/(\d+)$/);
+        if (actorMatch) {
+          const personId = Number(actorMatch[1]);
+          const page = Math.max(1, Number.parseInt(reqUrl.searchParams.get('page') || '1', 10) || 1);
+          const data = await tmdb.getPersonDetails(personId, page);
+          return sendJson(res, 200, data);
+        }
+
+        if (pathname === '/api/search') {
+          const q = (reqUrl.searchParams.get('q') || '').trim();
+          if (q.length < 2) {
+            return sendJson(res, 200, { results: [] });
+          }
+          const raw = await tmdb.searchMedia(q);
+          const results = raw.slice(0, 7).map((item) => {
+            const releaseDate = item.release_date || item.first_air_date || '';
+            return {
+              id: item.id,
+              title: item.title || item.name || 'Untitled',
+              media_type: item.media_type || 'movie',
+              poster_path: item.poster_path,
+              year: releaseDate ? releaseDate.slice(0, 4) : '',
+              vote_average: item.vote_average ? Number(item.vote_average.toFixed(1)) : 0,
+            };
+          });
+          return sendJson(res, 200, { results });
+        }
+
+        if (pathname.startsWith('/assets/')) {
+          return serveStaticFile(res, ASSETS_DIR, pathname.replace(/^\/assets\//, ''));
+        }
+
+        if (pathname === '/' || pathname === '/index.html') {
+          return serveStaticFile(res, RENDERER_DIR, 'index.html');
+        }
+
+        const fileRel = pathname.replace(/^\/+/, '');
+        if (fileRel.includes('.')) {
+          return serveStaticFile(res, RENDERER_DIR, fileRel);
+        }
+
+        return serveStaticFile(res, RENDERER_DIR, 'index.html');
+      } catch (err) {
+        console.error('Server request error:', err);
+        return sendJson(res, 500, { error: 'Internal server error' });
+      }
+    };
+
+    const httpServer = http.createServer(requestHandler);
+    httpServer.on('error', (err) => {
+      if (err.code === 'EADDRINUSE') {
+        const fallbackServer = http.createServer(requestHandler);
+        fallbackServer.listen(0, '127.0.0.1', () => {
+          const addr = fallbackServer.address();
+          server = fallbackServer;
+          serverBaseUrl = `http://127.0.0.1:${addr.port}`;
+          resolve(serverBaseUrl);
+        });
+      } else {
+        reject(err);
+      }
+    });
+
+    httpServer.listen(PREFERRED_PORT, '127.0.0.1', () => {
+      const addr = httpServer.address();
+      server = httpServer;
+      serverBaseUrl = `http://127.0.0.1:${addr.port}`;
+      resolve(serverBaseUrl);
+    });
+  });
+}
+
+function computeResponsiveWindowBounds(savedBounds) {
+  const primaryWorkArea = screen.getPrimaryDisplay().workArea;
+  const allDisplays = screen.getAllDisplays();
+
+  const defaultWidth = Math.max(360, Math.min(1680, Math.round(primaryWorkArea.width * 0.88)));
+  const defaultHeight = Math.max(520, Math.min(1040, Math.round(primaryWorkArea.height * 0.90)));
+  const defaultX = primaryWorkArea.x + Math.round((primaryWorkArea.width - defaultWidth) / 2);
+  const defaultY = primaryWorkArea.y + Math.round((primaryWorkArea.height - defaultHeight) / 2);
+
+  if (!savedBounds || typeof savedBounds.width !== 'number' || typeof savedBounds.height !== 'number') {
+    return {
+      width: defaultWidth,
+      height: defaultHeight,
+      x: defaultX,
+      y: defaultY,
+      isMaximized: false,
+    };
+  }
+
+  // Ensure saved bounds intersect an active display and fit within that display's workArea
+  const matchingDisplay = allDisplays.find((d) => {
+    const wa = d.workArea;
+    const centerX = (savedBounds.x ?? defaultX) + savedBounds.width / 2;
+    const centerY = (savedBounds.y ?? defaultY) + savedBounds.height / 2;
+    return centerX >= wa.x && centerX <= wa.x + wa.width && centerY >= wa.y && centerY <= wa.y + wa.height;
+  });
+
+  if (!matchingDisplay) {
+    return {
+      width: defaultWidth,
+      height: defaultHeight,
+      x: defaultX,
+      y: defaultY,
+      isMaximized: Boolean(savedBounds.isMaximized),
+    };
+  }
+
+  const targetArea = matchingDisplay.workArea;
+  const clampedWidth = Math.max(360, Math.min(savedBounds.width, targetArea.width));
+  const clampedHeight = Math.max(520, Math.min(savedBounds.height, targetArea.height));
+  const clampedX = Math.max(targetArea.x, Math.min(savedBounds.x ?? targetArea.x, targetArea.x + targetArea.width - clampedWidth));
+  const clampedY = Math.max(targetArea.y, Math.min(savedBounds.y ?? targetArea.y, targetArea.y + targetArea.height - clampedHeight));
+
+  return {
+    width: clampedWidth,
+    height: clampedHeight,
+    x: clampedX,
+    y: clampedY,
+    isMaximized: Boolean(savedBounds.isMaximized),
+  };
+}
+
+function createWindow() {
+  const persisted = readPersistedState();
+  const bounds = computeResponsiveWindowBounds(persisted.windowBounds);
+  const pngIcon = path.join(ASSETS_DIR, 'icon.png');
+  const iconPath = fs.existsSync(pngIcon) ? pngIcon : undefined;
+
+  mainWindow = new BrowserWindow({
+    width: bounds.width,
+    height: bounds.height,
+    x: bounds.x,
+    y: bounds.y,
+    minWidth: 360,
+    minHeight: 520,
+    title: 'StreamHUB',
+    backgroundColor: '#07080c',
+    autoHideMenuBar: true,
+    fullscreenable: true,
+    show: false,
+    icon: iconPath,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  Menu.setApplicationMenu(null);
+
+  if (bounds.isMaximized) {
+    mainWindow.maximize();
+  }
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.show();
+  });
+
+  // Block popup windows / ad redirects triggered by embedded video players
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (antiAdShield) {
+      antiAdShield.incrementBlocked(url);
+    }
+    return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+    if (!targetUrl.startsWith(serverBaseUrl)) {
+      event.preventDefault();
+      if (antiAdShield) {
+        antiAdShield.incrementBlocked(targetUrl);
+      }
+    }
+  });
+
+  mainWindow.webContents.on('will-frame-navigate', (event, targetUrl) => {
+    if (antiAdShield && antiAdShield.enabled && isExtraAdHost(targetUrl)) {
+      event.preventDefault();
+      antiAdShield.incrementBlocked(targetUrl);
+    }
+  });
+
+  mainWindow.on('enter-full-screen', () => {
+    mainWindow?.webContents.send('window:fullscreen-changed', true);
+  });
+
+  mainWindow.on('leave-full-screen', () => {
+    mainWindow?.webContents.send('window:fullscreen-changed', false);
+  });
+
+  mainWindow.webContents.on('enter-html-full-screen', () => {
+    mainWindow?.webContents.send('window:fullscreen-changed', true);
+  });
+
+  mainWindow.webContents.on('leave-html-full-screen', () => {
+    mainWindow?.webContents.send('window:fullscreen-changed', false);
+  });
+
+  // Keyboard shortcuts: F11 fullscreen, F5 / Ctrl+R reload
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    if (input.key === 'F11') {
+      event.preventDefault();
+      mainWindow.setFullScreen(!mainWindow.isFullScreen());
+    } else if (input.key === 'Escape' && mainWindow.isFullScreen()) {
+      mainWindow.setFullScreen(false);
+    } else if (input.key === 'F5' || ((input.control || input.meta) && input.key.toLowerCase() === 'r')) {
+      event.preventDefault();
+      mainWindow.webContents.reload();
+    }
+  });
+
+  const saveBounds = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const isMaximized = mainWindow.isMaximized();
+    const normalBounds = mainWindow.getNormalBounds();
+    writePersistedState({
+      windowBounds: {
+        ...normalBounds,
+        isMaximized,
+      },
+    });
+  };
+
+  mainWindow.on('resize', saveBounds);
+  mainWindow.on('move', saveBounds);
+  mainWindow.on('close', saveBounds);
+
+  mainWindow.loadURL(serverBaseUrl);
+}
+
+function registerIpcHandlers() {
+  ipcMain.handle('window:toggle-fullscreen', () => {
+    if (!mainWindow) return false;
+    const next = !mainWindow.isFullScreen();
+    mainWindow.setFullScreen(next);
+    return next;
+  });
+
+  ipcMain.handle('window:is-fullscreen', () => {
+    return mainWindow ? mainWindow.isFullScreen() : false;
+  });
+
+  ipcMain.handle('window:screen-info', () => {
+    const primary = screen.getPrimaryDisplay();
+    return {
+      workArea: primary.workAreaSize,
+      scaleFactor: primary.scaleFactor,
+    };
+  });
+
+  ipcMain.handle('app:open-external', (_event, targetUrl) => {
+    if (typeof targetUrl === 'string' && targetUrl.startsWith('https://www.themoviedb.org/')) {
+      shell.openExternal(targetUrl);
+      return true;
+    }
+    return false;
+  });
+
+  ipcMain.handle('library:get', () => {
+    const state = readPersistedState();
+    return {
+      watchlist: Array.isArray(state.watchlist) ? state.watchlist : [],
+      continueWatching: Array.isArray(state.continueWatching) ? state.continueWatching : [],
+    };
+  });
+
+  ipcMain.handle('library:save', (_event, payload) => {
+    if (!payload || typeof payload !== 'object') return false;
+    const next = {};
+    if (Array.isArray(payload.watchlist)) next.watchlist = payload.watchlist;
+    if (Array.isArray(payload.continueWatching)) next.continueWatching = payload.continueWatching;
+    writePersistedState(next);
+    return true;
+  });
+
+  ipcMain.handle('adblock:get-stats', () => {
+    return antiAdShield ? antiAdShield.getStats() : { enabled: true, blockedCount: 0 };
+  });
+
+  ipcMain.handle('adblock:toggle', () => {
+    if (!antiAdShield) return { enabled: true, blockedCount: 0 };
+    const nextStats = antiAdShield.setEnabled(!antiAdShield.enabled);
+    writePersistedState({ adBlockEnabled: nextStats.enabled });
+    return nextStats;
+  });
+}
+
+function scheduleStatsBroadcast(stats) {
+  if (statsEmitTimer) return;
+  statsEmitTimer = setTimeout(() => {
+    statsEmitTimer = null;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('adblock:stats', stats);
+    }
+  }, 250);
+}
+
+app.whenReady().then(async () => {
+  if (process.platform === 'win32') {
+    app.setAppUserModelId('com.streamhub.desktop');
+  }
+  const persisted = readPersistedState();
+  const initialAdBlockEnabled = persisted.adBlockEnabled !== false;
+
+  antiAdShield = new AntiAdShield({
+    userDataDir: app.getPath('userData'),
+    onStatsChange: (stats) => scheduleStatsBroadcast(stats),
+  });
+
+  registerIpcHandlers();
+  await Promise.all([
+    startLocalServer(),
+    antiAdShield.attachToSession(session.defaultSession, initialAdBlockEnabled).catch((err) => {
+      console.error('Anti-Ad Shield init failed:', err);
+    }),
+  ]);
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (server) {
+    server.close();
+  }
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
