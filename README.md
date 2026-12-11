@@ -27,4 +27,3 @@ npm run build:css
 # Build Windows portable .exe & installer
 npm run build:win
 ```
-# StreamHub-App
