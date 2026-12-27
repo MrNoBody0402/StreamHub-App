@@ -1325,7 +1325,7 @@
     const emptyBox = el('div', 'hidden text-center py-16 glass-card rounded-3xl border border-white/10 p-8 max-w-xl mx-auto shadow-glass');
     emptyBox.innerHTML = `
       <div class="w-20 h-20 rounded-2xl bg-zinc-900/80 border border-rose-500/30 flex items-center justify-center mx-auto mb-4 shadow-glow-sm p-3">
-        <img src="/assets/logo-icon.svg" class="w-14 h-14" alt="StreamHUB" />
+        <img src="/assets/icon.png" class="w-14 h-14" alt="StreamHUB" />
       </div>
       <h2 class="text-xl font-display font-bold text-white mb-2">Your Watchlist is Empty</h2>
       <p class="text-zinc-400 text-xs leading-relaxed max-w-md mx-auto mb-6">
