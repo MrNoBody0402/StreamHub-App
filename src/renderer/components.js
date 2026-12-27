@@ -35,10 +35,12 @@ function createMediaCard(item, options = {}) {
     subtitleOverride = null,
     season = null,
     episode = null,
+    isAnime = false,
     onRemove = null,
   } = options;
 
   const mediaType = forcedType || item.media_type || (item.first_air_date || item.name ? 'tv' : 'movie');
+  const itemIsAnime = Boolean(isAnime || item.is_anime);
   const titleText = item.title || item.name || 'Untitled';
   const posterPath = item.poster_path || item.poster;
   const rating = item.vote_average ? Number(item.vote_average).toFixed(1) : null;
@@ -46,9 +48,11 @@ function createMediaCard(item, options = {}) {
   const year = rawDate ? rawDate.slice(0, 4) : '';
 
   const wrapper = el('div', 'group relative flex flex-col transition duration-300 transform hover:-translate-y-1.5');
-  const query = mediaType === 'tv' && Number.isInteger(season) && Number.isInteger(episode)
-    ? `?season=${season}&episode=${episode}`
-    : '';
+  const queryParts = [];
+  if (mediaType === 'tv' && Number.isInteger(season) && Number.isInteger(episode)) {
+    queryParts.push(`season=${season}`, `episode=${episode}`);
+  }
+  const query = queryParts.length > 0 ? `?${queryParts.join('&')}` : '';
   const targetHref = `#/watch/${encodeURIComponent(mediaType)}/${encodeURIComponent(item.id)}${query}`;
 
   const link = el('a', 'block', { href: targetHref });
@@ -81,10 +85,13 @@ function createMediaCard(item, options = {}) {
     badges.appendChild(starBadge);
   }
 
-  const pillText = badgeLabel || (mediaType === 'tv' ? 'TV Series' : 'Movie');
+  const pillText = badgeLabel || (itemIsAnime ? (mediaType === 'movie' ? 'Anime Film' : 'Anime') : mediaType === 'tv' ? 'TV Series' : 'Movie');
+  const pillColorClass = itemIsAnime
+    ? 'text-violet-300 border-violet-400/30'
+    : 'text-rose-300 border-white/10';
   const typeBadge = el(
     'span',
-    'px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-black/65 backdrop-blur-md text-rose-300 border border-white/10 shadow-sm ml-auto capitalize'
+    `px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-black/65 backdrop-blur-md border shadow-sm ml-auto capitalize ${pillColorClass}`
   );
   typeBadge.textContent = pillText;
   badges.appendChild(typeBadge);
@@ -94,7 +101,7 @@ function createMediaCard(item, options = {}) {
   link.appendChild(posterBox);
 
   const meta = el('div', 'mt-2.5');
-  const titleEl = el('p', 'font-bold text-xs sm:text-sm text-zinc-100 group-hover:text-rose-400 truncate transition');
+  const titleEl = el('p', `font-bold text-xs sm:text-sm text-zinc-100 ${itemIsAnime ? 'group-hover:text-violet-400' : 'group-hover:text-rose-400'} truncate transition`);
   titleEl.textContent = titleText;
   meta.appendChild(titleEl);
 
@@ -102,7 +109,9 @@ function createMediaCard(item, options = {}) {
   if (subtitleOverride) {
     subEl.textContent = subtitleOverride;
   } else {
-    const label = mediaType === 'tv' ? 'TV Series' : 'Movie';
+    const label = itemIsAnime
+      ? (mediaType === 'movie' ? 'Anime Movie' : 'Anime Series')
+      : (mediaType === 'tv' ? 'TV Series' : 'Movie');
     subEl.textContent = year ? `${year} • ${label}` : label;
   }
   meta.appendChild(subEl);
@@ -152,6 +161,94 @@ function createLoadingState(message = 'Loading StreamHUB...') {
   return box;
 }
 
+function appendInlineMarkdown(parent, rawText) {
+  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+  const parts = String(rawText || '').split(tokenRegex);
+  for (const part of parts) {
+    if (!part) continue;
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      const strong = el('strong', 'font-bold text-white');
+      strong.textContent = part.slice(2, -2);
+      parent.appendChild(strong);
+    } else if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      const code = el('code', 'px-1.5 py-0.5 rounded bg-zinc-800/90 text-violet-300 font-mono text-[11px]');
+      code.textContent = part.slice(1, -1);
+      parent.appendChild(code);
+    } else {
+      parent.appendChild(document.createTextNode(part));
+    }
+  }
+}
+
+function renderSafeMarkdown(rawText) {
+  const frag = document.createDocumentFragment();
+  const lines = String(rawText || '').replace(/\r\n/g, '\n').split('\n');
+  let activeList = null;
+
+  const flushList = () => {
+    if (activeList) {
+      frag.appendChild(activeList);
+      activeList = null;
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      flushList();
+      continue;
+    }
+
+    const headingMatch = line.match(/^(#{1,3})\s+(.*)$/);
+    if (headingMatch) {
+      flushList();
+      const level = headingMatch[1].length;
+      const cls =
+        level === 1
+          ? 'text-sm font-display font-bold text-white mt-3 first:mt-0 mb-1.5'
+          : level === 2
+            ? 'text-xs font-display font-bold text-violet-300 uppercase tracking-wider mt-3 first:mt-0 mb-1'
+            : 'text-xs font-bold text-zinc-100 mt-2.5 first:mt-0 mb-1';
+      const h = el(level === 1 ? 'h4' : 'h5', cls);
+      appendInlineMarkdown(h, headingMatch[2]);
+      frag.appendChild(h);
+      continue;
+    }
+
+    const bulletMatch = line.match(/^[-*•]\s+(.*)$/);
+    if (bulletMatch) {
+      if (!activeList || activeList.tagName !== 'UL') {
+        flushList();
+        activeList = el('ul', 'list-disc pl-5 space-y-1 my-1.5 text-zinc-300');
+      }
+      const li = el('li');
+      appendInlineMarkdown(li, bulletMatch[1]);
+      activeList.appendChild(li);
+      continue;
+    }
+
+    const numberedMatch = line.match(/^\d+\.\s+(.*)$/);
+    if (numberedMatch) {
+      if (!activeList || activeList.tagName !== 'OL') {
+        flushList();
+        activeList = el('ol', 'list-decimal pl-5 space-y-1 my-1.5 text-zinc-300');
+      }
+      const li = el('li');
+      appendInlineMarkdown(li, numberedMatch[1]);
+      activeList.appendChild(li);
+      continue;
+    }
+
+    flushList();
+    const p = el('p', 'my-1.5 text-zinc-300');
+    appendInlineMarkdown(p, line);
+    frag.appendChild(p);
+  }
+
+  flushList();
+  return frag;
+}
+
 window.StreamComponents = {
   TMDB_IMG_W500,
   TMDB_IMG_W185,
@@ -161,4 +258,5 @@ window.StreamComponents = {
   createMediaCard,
   createSectionHeading,
   createLoadingState,
+  renderSafeMarkdown,
 };

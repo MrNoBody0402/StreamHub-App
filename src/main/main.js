@@ -5,6 +5,7 @@ const path = require('node:path');
 const { URL } = require('node:url');
 const tmdb = require('./tmdbService');
 const { AntiAdShield, isExtraAdHost } = require('./adBlocker');
+const { UpdateService, DEFAULT_REPO, isAllowedReleaseUrl } = require('./updateService');
 
 const PREFERRED_PORT = 45821;
 const RENDERER_DIR = path.resolve(__dirname, '../renderer');
@@ -24,6 +25,7 @@ let mainWindow = null;
 let server = null;
 let serverBaseUrl = '';
 let antiAdShield = null;
+let updateService = null;
 let statsEmitTimer = null;
 
 function getStateFilePath() {
@@ -93,6 +95,7 @@ function startLocalServer() {
             query: reqUrl.searchParams.get('q') || '',
             genre: reqUrl.searchParams.get('genre') || '',
             typeFilter: reqUrl.searchParams.get('type') || 'all',
+            subtype: reqUrl.searchParams.get('subtype') || 'all',
             page: reqUrl.searchParams.get('page') || 1,
           });
           return sendJson(res, 200, data);
@@ -101,11 +104,14 @@ function startLocalServer() {
         const watchMatch = pathname.match(/^\/api\/watch\/(movie|tv)\/(\d+)$/);
         if (watchMatch) {
           const [, mediaType, tmdbId] = watchMatch;
+          const persisted = readPersistedState();
+          const requestedAudio = (reqUrl.searchParams.get('audio') || persisted.animeAudio || 'sub').toLowerCase();
           const data = await tmdb.getWatchData(
             mediaType,
             Number(tmdbId),
             reqUrl.searchParams.get('season') || 1,
-            reqUrl.searchParams.get('episode') || 1
+            reqUrl.searchParams.get('episode') || 1,
+            requestedAudio === 'dub' ? 'dub' : 'sub'
           );
           return sendJson(res, 200, data);
         }
@@ -137,10 +143,15 @@ function startLocalServer() {
           const raw = await tmdb.searchMedia(q);
           const results = raw.slice(0, 7).map((item) => {
             const releaseDate = item.release_date || item.first_air_date || '';
+            const isAnime =
+              Array.isArray(item.genre_ids) &&
+              item.genre_ids.includes(16) &&
+              item.original_language === 'ja';
             return {
               id: item.id,
               title: item.title || item.name || 'Untitled',
               media_type: item.media_type || 'movie',
+              is_anime: isAnime,
               poster_path: item.poster_path,
               year: releaseDate ? releaseDate.slice(0, 4) : '',
               vote_average: item.vote_average ? Number(item.vote_average.toFixed(1)) : 0,
@@ -376,11 +387,69 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('app:open-external', (_event, targetUrl) => {
-    if (typeof targetUrl === 'string' && targetUrl.startsWith('https://www.themoviedb.org/')) {
+    if (
+      typeof targetUrl === 'string' &&
+      (targetUrl.startsWith('https://www.themoviedb.org/') || isAllowedReleaseUrl(targetUrl, DEFAULT_REPO))
+    ) {
       shell.openExternal(targetUrl);
       return true;
     }
     return false;
+  });
+
+  ipcMain.handle('app:get-version', () => app.getVersion());
+
+  ipcMain.handle('prefs:get', () => {
+    const state = readPersistedState();
+    return {
+      animeAudio: state.animeAudio === 'dub' ? 'dub' : 'sub',
+    };
+  });
+
+  ipcMain.handle('prefs:save', (_event, payload) => {
+    if (!payload || typeof payload !== 'object') return false;
+    const next = {};
+    if (payload.animeAudio === 'sub' || payload.animeAudio === 'dub') {
+      next.animeAudio = payload.animeAudio;
+    }
+    writePersistedState(next);
+    return true;
+  });
+
+  ipcMain.handle('update:get-state', () => {
+    return updateService ? updateService.getState() : null;
+  });
+
+  ipcMain.handle('update:check', async (_event, options) => {
+    if (!updateService) return null;
+    const manual = Boolean(options && options.manual);
+    return updateService.checkForUpdates({ manual });
+  });
+
+  ipcMain.handle('update:download', async () => {
+    if (!updateService) return null;
+    return updateService.downloadUpdate();
+  });
+
+  ipcMain.handle('update:install', async () => {
+    if (!updateService) return { ok: false, error: 'Update service unavailable.' };
+    return updateService.installUpdate();
+  });
+
+  ipcMain.handle('update:show-in-folder', () => {
+    return updateService ? updateService.showInFolder() : false;
+  });
+
+  ipcMain.handle('update:dismiss', (_event, version) => {
+    if (typeof version === 'string' && version.trim()) {
+      writePersistedState({ dismissedUpdateVersion: version.trim() });
+      return true;
+    }
+    return false;
+  });
+
+  ipcMain.handle('update:open-release', () => {
+    return updateService ? updateService.openReleasePage() : false;
   });
 
   ipcMain.handle('library:get', () => {
@@ -434,6 +503,21 @@ app.whenReady().then(async () => {
     onStatsChange: (stats) => scheduleStatsBroadcast(stats),
   });
 
+  updateService = new UpdateService({
+    repo: DEFAULT_REPO,
+    getDismissedVersion: () => readPersistedState().dismissedUpdateVersion || '',
+    onStateChange: (state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('update:state', state);
+      }
+    },
+    onUpdateAvailable: (payload) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('update:available', payload);
+      }
+    },
+  });
+
   registerIpcHandlers();
   await Promise.all([
     startLocalServer(),
@@ -442,6 +526,7 @@ app.whenReady().then(async () => {
     }),
   ]);
   createWindow();
+  updateService.start();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -451,6 +536,9 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
+  if (updateService) {
+    updateService.stop();
+  }
   if (server) {
     server.close();
   }

@@ -8,22 +8,131 @@
     createMediaCard,
     createSectionHeading,
     createLoadingState,
+    renderSafeMarkdown,
   } = window.StreamComponents;
 
-  const GENRE_LIST = [
-    ['action', 'Action'],
-    ['adventure', 'Adventure'],
-    ['animation', 'Animation'],
-    ['comedy', 'Comedy'],
-    ['crime', 'Crime'],
-    ['drama', 'Drama'],
-    ['fantasy', 'Fantasy'],
-    ['horror', 'Horror'],
-    ['mystery', 'Mystery'],
-    ['romance', 'Romance'],
-    ['scifi', 'Sci-Fi'],
-    ['thriller', 'Thriller'],
-  ];
+  const GENRE_LISTS = {
+    all: [
+      ['action', 'Action'],
+      ['adventure', 'Adventure'],
+      ['animation', 'Animation'],
+      ['comedy', 'Comedy'],
+      ['crime', 'Crime'],
+      ['documentary', 'Documentary'],
+      ['drama', 'Drama'],
+      ['family', 'Family'],
+      ['fantasy', 'Fantasy'],
+      ['mystery', 'Mystery'],
+      ['romance', 'Romance'],
+      ['scifi', 'Sci-Fi'],
+      ['war', 'War'],
+      ['western', 'Western'],
+    ],
+    movie: [
+      ['action', 'Action'],
+      ['adventure', 'Adventure'],
+      ['animation', 'Animation'],
+      ['comedy', 'Comedy'],
+      ['crime', 'Crime'],
+      ['documentary', 'Documentary'],
+      ['drama', 'Drama'],
+      ['family', 'Family'],
+      ['fantasy', 'Fantasy'],
+      ['history', 'History'],
+      ['horror', 'Horror'],
+      ['music', 'Music'],
+      ['mystery', 'Mystery'],
+      ['romance', 'Romance'],
+      ['scifi', 'Sci-Fi'],
+      ['thriller', 'Thriller'],
+      ['tvmovie', 'TV Movie'],
+      ['war', 'War'],
+      ['western', 'Western'],
+    ],
+    tv: [
+      ['action_adventure', 'Action & Adventure'],
+      ['animation', 'Animation'],
+      ['comedy', 'Comedy'],
+      ['crime', 'Crime'],
+      ['documentary', 'Documentary'],
+      ['drama', 'Drama'],
+      ['family', 'Family'],
+      ['kids', 'Kids'],
+      ['mystery', 'Mystery'],
+      ['reality', 'Reality'],
+      ['romance', 'Romance'],
+      ['scifi_fantasy', 'Sci-Fi & Fantasy'],
+      ['soap', 'Soap'],
+      ['war_politics', 'War & Politics'],
+      ['western', 'Western'],
+    ],
+    anime: [
+      ['action', 'Action'],
+      ['adventure', 'Adventure'],
+      ['comedy', 'Comedy'],
+      ['crime', 'Crime'],
+      ['drama', 'Drama'],
+      ['fantasy', 'Fantasy'],
+      ['isekai', 'Isekai'],
+      ['mecha', 'Mecha'],
+      ['mystery', 'Mystery'],
+      ['romance', 'Romance'],
+      ['scifi', 'Sci-Fi'],
+      ['sliceoflife', 'Slice of Life'],
+      ['sports', 'Sports'],
+      ['supernatural', 'Supernatural'],
+    ],
+  };
+
+  const GENRE_LABELS = {};
+  Object.values(GENRE_LISTS).forEach((list) => {
+    list.forEach(([slug, label]) => {
+      GENRE_LABELS[slug] = label;
+    });
+  });
+
+  function formatGenreLabel(slug) {
+    if (!slug) return '';
+    return GENRE_LABELS[slug] || slug.charAt(0).toUpperCase() + slug.slice(1);
+  }
+
+  let activeGenreBarType = null;
+
+  function renderGenreBar(tabType, activeGenre = '') {
+    const genreBar = document.getElementById('genre-bar');
+    if (!genreBar) return;
+    const safeType = GENRE_LISTS[tabType] ? tabType : 'all';
+    const isAnimeContext = safeType === 'anime';
+    const typePrefix = safeType !== 'all' ? `type=${encodeURIComponent(safeType)}&` : '';
+
+    if (activeGenreBarType !== safeType) {
+      activeGenreBarType = safeType;
+      genreBar.replaceChildren();
+      const labelSpan = el('span', 'text-[11px] font-bold text-zinc-400 uppercase tracking-wider shrink-0 mr-1');
+      labelSpan.textContent = isAnimeContext ? 'Anime Genres' : 'Genres';
+      genreBar.appendChild(labelSpan);
+
+      GENRE_LISTS[safeType].forEach(([slug, label]) => {
+        const a = el(
+          'a',
+          'genre-pill-link glass-pill px-3 py-1 rounded-full text-zinc-300 hover:text-white transition whitespace-nowrap shrink-0',
+          { href: `#/?${typePrefix}genre=${slug}`, 'data-genre': slug }
+        );
+        a.textContent = label;
+        genreBar.appendChild(a);
+      });
+    }
+
+    genreBar.querySelectorAll('.genre-pill-link').forEach((pill) => {
+      const slug = pill.dataset.genre;
+      const isActive = Boolean(activeGenre) && activeGenre === slug;
+      pill.classList.toggle('bg-rose-600/25', isActive && !isAnimeContext);
+      pill.classList.toggle('border-rose-500/60', isActive && !isAnimeContext);
+      pill.classList.toggle('bg-violet-600/30', isActive && isAnimeContext);
+      pill.classList.toggle('border-violet-400/60', isActive && isAnimeContext);
+      pill.classList.toggle('text-white', isActive);
+    });
+  }
 
   const mainEl = document.getElementById('app-main');
   const searchInput = document.getElementById('search-input');
@@ -33,6 +142,86 @@
 
   let activeCleanup = null;
   let routeRequestId = 0;
+  let lastCatalogType = 'all';
+  let toastTimer = null;
+
+  // --- Anime Audio Preference (SUB / DUB) ---
+  function getAnimeAudio() {
+    try {
+      const val = localStorage.getItem('streamhub_anime_audio');
+      return val === 'dub' ? 'dub' : 'sub';
+    } catch {
+      return 'sub';
+    }
+  }
+
+  function setAnimeAudio(mode) {
+    const safeMode = mode === 'dub' ? 'dub' : 'sub';
+    try {
+      localStorage.setItem('streamhub_anime_audio', safeMode);
+    } catch {
+      // Ignore storage errors
+    }
+    if (window.streamHub && typeof window.streamHub.savePrefs === 'function') {
+      window.streamHub.savePrefs({ animeAudio: safeMode });
+    }
+    return safeMode;
+  }
+
+  // --- Toast Notification Helper ---
+  function hideToast() {
+    const toast = document.getElementById('app-toast');
+    if (toast) toast.classList.add('hidden');
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+  }
+
+  function showToast({ icon = '🚀', title = '', message = '', actions = [], duration = 7000 }) {
+    const toast = document.getElementById('app-toast');
+    const iconEl = document.getElementById('app-toast-icon');
+    const titleEl = document.getElementById('app-toast-title');
+    const msgEl = document.getElementById('app-toast-message');
+    const actionsEl = document.getElementById('app-toast-actions');
+    if (!toast || !iconEl || !titleEl || !msgEl || !actionsEl) return;
+
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+
+    iconEl.textContent = icon;
+    titleEl.textContent = title;
+    msgEl.textContent = message;
+    actionsEl.replaceChildren();
+
+    if (Array.isArray(actions) && actions.length > 0) {
+      actions.forEach((act) => {
+        const btn = el(
+          'button',
+          act.primary
+            ? 'px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-bold transition'
+            : 'px-3 py-1.5 rounded-lg glass-pill text-zinc-300 hover:text-white text-[11px] font-semibold transition',
+          { type: 'button' }
+        );
+        btn.textContent = act.label;
+        btn.addEventListener('click', () => {
+          if (act.closeOnClick !== false) hideToast();
+          if (typeof act.onClick === 'function') act.onClick();
+        });
+        actionsEl.appendChild(btn);
+      });
+      actionsEl.classList.remove('hidden');
+    } else {
+      actionsEl.classList.add('hidden');
+    }
+
+    toast.classList.remove('hidden');
+    if (duration > 0) {
+      toastTimer = setTimeout(hideToast, duration);
+    }
+  }
 
   // --- Persistent Library Storage (localStorage + Electron userData sync) ---
   function readLocalArray(key) {
@@ -63,6 +252,12 @@
       }
       if (Array.isArray(saved.continueWatching) && saved.continueWatching.length > 0 && readLocalArray('streamhub_continue_watching').length === 0) {
         localStorage.setItem('streamhub_continue_watching', JSON.stringify(saved.continueWatching));
+      }
+      if (typeof window.streamHub.getPrefs === 'function') {
+        const prefs = await window.streamHub.getPrefs();
+        if (prefs && (prefs.animeAudio === 'sub' || prefs.animeAudio === 'dub')) {
+          localStorage.setItem('streamhub_anime_audio', prefs.animeAudio);
+        }
       }
     } catch (err) {
       console.error('Could not hydrate library:', err);
@@ -107,40 +302,54 @@
       return { name: 'watchlist' };
     }
 
+    const subtype = (params.get('subtype') || 'all').toLowerCase();
     return {
       name: 'home',
       query: (params.get('q') || '').trim(),
       genre: (params.get('genre') || '').toLowerCase(),
       type: (params.get('type') || 'all').toLowerCase(),
+      subtype: ['all', 'tv', 'movie'].includes(subtype) ? subtype : 'all',
     };
   }
 
   function updateHeaderHighlight(route) {
+    if (route.name === 'home') {
+      lastCatalogType = route.type || 'all';
+    }
+
     document.querySelectorAll('.nav-type-link').forEach((link) => {
-      const isActive = route.name === 'home' && !route.genre && !route.query && link.dataset.nav === route.type;
-      link.classList.toggle('bg-white/10', isActive);
-      link.classList.toggle('text-white', isActive);
+      const isAnimeLink = link.dataset.nav === 'anime';
+      const isActive =
+        route.name === 'home' &&
+        !route.query &&
+        (route.type === 'all'
+          ? !route.genre && link.dataset.nav === 'all'
+          : link.dataset.nav === route.type);
+
+      link.classList.toggle('bg-white/10', isActive && !isAnimeLink);
+      link.classList.toggle('bg-violet-500/25', isActive && isAnimeLink);
+      link.classList.toggle('border', isActive && isAnimeLink);
+      link.classList.toggle('border-violet-400/40', isActive && isAnimeLink);
+      link.classList.toggle('text-violet-200', isActive && isAnimeLink);
+      link.classList.toggle('text-white', isActive && !isAnimeLink);
       link.classList.toggle('text-zinc-300', !isActive);
     });
 
-    document.querySelectorAll('.genre-pill-link').forEach((pill) => {
-      const isActive = route.name === 'home' && route.genre === pill.dataset.genre;
-      pill.classList.toggle('bg-rose-600/25', isActive);
-      pill.classList.toggle('border-rose-500/60', isActive);
-      pill.classList.toggle('text-white', isActive);
-    });
+    const currentType = route.name === 'home' ? route.type : lastCatalogType || 'all';
+    renderGenreBar(currentType, route.name === 'home' ? route.genre : '');
 
     if (searchInput && route.name === 'home') {
       searchInput.value = route.query || '';
     }
   }
 
-  // --- Home / Search / Genre View ---
+  // --- Home / Search / Genre / Anime View ---
   async function renderHomeView(route, reqId) {
-    mainEl.replaceChildren(createLoadingState('Loading catalog...'));
+    const isAnimeTab = route.type === 'anime';
+    mainEl.replaceChildren(createLoadingState(isAnimeTab ? 'Loading anime catalog...' : 'Loading catalog...'));
 
     const res = await fetch(
-      `/api/home?q=${encodeURIComponent(route.query)}&genre=${encodeURIComponent(route.genre)}&type=${encodeURIComponent(route.type)}&page=1`
+      `/api/home?q=${encodeURIComponent(route.query)}&genre=${encodeURIComponent(route.genre)}&type=${encodeURIComponent(route.type)}&subtype=${encodeURIComponent(route.subtype || 'all')}&page=1`
     );
     const data = await res.json();
     if (reqId !== routeRequestId) return;
@@ -150,7 +359,7 @@
     if (data.mode === 'search') {
       const header = el('div', 'mb-6 flex items-center justify-between flex-wrap gap-3');
       const h2 = el('h2', 'text-xl sm:text-2xl font-display font-bold text-white flex items-center gap-2.5');
-      h2.append(el('span', 'w-1.5 h-6 bg-rose-500 rounded-full shadow-glow-sm'), document.createTextNode(`Search Results for "${data.query}"`));
+      h2.append(el('span', `w-1.5 h-6 ${isAnimeTab ? 'bg-violet-500' : 'bg-rose-500'} rounded-full shadow-glow-sm`), document.createTextNode(`Search Results for "${data.query}"`));
       header.appendChild(h2);
 
       const results = (data.searchResults || []).filter((item) => item.poster_path);
@@ -161,7 +370,7 @@
         container.appendChild(header);
 
         const grid = el('div', 'media-grid');
-        results.forEach((item) => grid.appendChild(createMediaCard(item)));
+        results.forEach((item) => grid.appendChild(createMediaCard(item, { isAnime: Boolean(item.is_anime) })));
         container.appendChild(grid);
       } else {
         container.appendChild(header);
@@ -170,9 +379,9 @@
         const p1 = el('p', 'text-zinc-200 font-semibold text-base mb-1');
         p1.textContent = 'No titles found';
         const p2 = el('p', 'text-zinc-400 text-xs max-w-sm mx-auto');
-        p2.textContent = `We couldn't find any movies or TV series matching "${data.query}".`;
-        const back = el('a', 'inline-block mt-5 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 font-bold text-xs text-white transition shadow-glow-sm', { href: '#/' });
-        back.textContent = 'Back to Explore';
+        p2.textContent = `We couldn't find any ${isAnimeTab ? 'anime' : 'movies or TV series'} matching "${data.query}".`;
+        const back = el('a', 'inline-block mt-5 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 font-bold text-xs text-white transition shadow-glow-sm', { href: isAnimeTab ? '#/?type=anime' : '#/' });
+        back.textContent = isAnimeTab ? 'Back to Anime' : 'Back to Explore';
         empty.append(p1, p2, back);
         container.appendChild(empty);
       }
@@ -181,61 +390,158 @@
       return;
     }
 
-    // Continue Watching (default view only)
-    if (data.mode === 'home') {
-      const cwSection = buildContinueWatchingSection();
+    // Dedicated Anime Sub-navigation bar (All / Anime Series / Anime Movies)
+    if (isAnimeTab) {
+      const animeHeaderBar = el('div', 'mb-6 flex flex-wrap items-center justify-between gap-3');
+      const titleWrap = el('div', 'flex items-center gap-2.5');
+      const accentBar = el('span', 'w-1.5 h-7 bg-violet-500 rounded-full');
+      const h1 = el('h1', 'text-2xl sm:text-3xl font-display font-black text-white tracking-tight');
+      h1.textContent = data.mode === 'anime-genre'
+        ? `${formatGenreLabel(data.selectedGenre)} Anime`
+        : 'Anime Hub';
+      const subBadge = el('span', 'px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-violet-500/20 text-violet-300 border border-violet-400/35');
+      subBadge.textContent = 'SUB & DUB';
+      titleWrap.append(accentBar, h1, subBadge);
+
+      const filterPills = el('div', 'flex items-center gap-1.5 bg-zinc-900/80 p-1 rounded-xl border border-white/10');
+      const genreSuffix = route.genre ? `&genre=${encodeURIComponent(route.genre)}` : '';
+      const tabs = [
+        ['all', 'All Anime'],
+        ['tv', 'Anime Series'],
+        ['movie', 'Anime Movies'],
+      ];
+      tabs.forEach(([key, label]) => {
+        const active = (route.subtype || 'all') === key;
+        const a = el(
+          'a',
+          `px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
+            active
+              ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-sm'
+              : 'text-zinc-400 hover:text-white hover:bg-white/5'
+          }`,
+          { href: `#/?type=anime${key !== 'all' ? `&subtype=${key}` : ''}${genreSuffix}` }
+        );
+        a.textContent = label;
+        filterPills.appendChild(a);
+      });
+
+      animeHeaderBar.append(titleWrap, filterPills);
+      container.appendChild(animeHeaderBar);
+    }
+
+    // Continue Watching (filtered strictly to match active tab!)
+    if (data.mode === 'home' || data.mode === 'anime') {
+      const cwSection = buildContinueWatchingSection(route.type, route.subtype);
       if (cwSection) container.appendChild(cwSection);
     }
 
-    // Hero Banner (default view only)
-    if (data.mode === 'home' && data.heroItem) {
-      container.appendChild(buildHeroBanner(data.heroItem, data.heroType));
+    // Hero Banner (default view and anime view)
+    if ((data.mode === 'home' || data.mode === 'anime') && data.heroItem) {
+      container.appendChild(buildHeroBanner(data.heroItem, data.heroType, data.mode === 'anime'));
     }
 
-    // Genre Title
+    // Genre Title (non-anime)
     if (data.mode === 'genre') {
-      const label = route.type === 'movie' ? 'Movies' : route.type === 'tv' ? 'TV Shows' : 'Movies & TV Shows';
-      const title = `${data.selectedGenre.charAt(0).toUpperCase() + data.selectedGenre.slice(1)} ${label}`;
+      const prettyGenre = formatGenreLabel(data.selectedGenre);
+      const label = route.type === 'movie' ? 'Movies' : route.type === 'tv' ? 'TV Series' : 'Movies & TV Series';
+      const title = data.selectedGenre === 'tvmovie' ? 'TV Movies' : `${prettyGenre} ${label}`;
       container.appendChild(createSectionHeading(title));
     }
 
     let moviesGrid = null;
     let showsGrid = null;
+    const seenMovieIds = new Set();
+    const seenShowIds = new Set();
+    const appendUniqueCard = (grid, seenSet, item, cardOpts) => {
+      if (!grid || !item || seenSet.has(item.id)) return;
+      seenSet.add(item.id);
+      grid.appendChild(createMediaCard(item, cardOpts));
+    };
 
-    if (data.mode === 'home') {
-      const allMovies = [...(data.trendingMovies || []), ...(data.popularMovies || [])];
+    if (data.mode === 'anime') {
+      if (data.popularAnimeShows && data.popularAnimeShows.length > 0) {
+        const sec = el('section', 'mb-10 sm:mb-12');
+        sec.appendChild(createSectionHeading('Popular anime series', 'Trending Japanese series with SUB & DUB support.'));
+        showsGrid = el('div', 'media-grid');
+        data.popularAnimeShows.forEach((s) => appendUniqueCard(showsGrid, seenShowIds, s, { forcedType: 'tv', isAnime: true }));
+        sec.appendChild(showsGrid);
+        container.appendChild(sec);
+      }
+
+      if (data.topAnimeShows && data.topAnimeShows.length > 0) {
+        const sec = el('section', 'mb-10 sm:mb-12');
+        sec.appendChild(createSectionHeading('Top-rated anime', 'Critically acclaimed fan favorites.'));
+        const topGrid = el('div', 'media-grid');
+        data.topAnimeShows.forEach((s) => topGrid.appendChild(createMediaCard(s, { forcedType: 'tv', isAnime: true })));
+        sec.appendChild(topGrid);
+        container.appendChild(sec);
+      }
+
+      if (data.popularAnimeMovies && data.popularAnimeMovies.length > 0) {
+        const sec = el('section', 'mb-10 sm:mb-12');
+        sec.appendChild(createSectionHeading('Anime movies', 'Feature-length anime films ready to stream.'));
+        moviesGrid = el('div', 'media-grid');
+        data.popularAnimeMovies.forEach((m) => appendUniqueCard(moviesGrid, seenMovieIds, m, { forcedType: 'movie', isAnime: true }));
+        sec.appendChild(moviesGrid);
+        container.appendChild(sec);
+      }
+    } else if (data.mode === 'anime-genre') {
+      if (data.animeShows && data.animeShows.length > 0) {
+        const sec = el('section', 'mb-10 sm:mb-12');
+        sec.appendChild(createSectionHeading('Anime Series'));
+        showsGrid = el('div', 'media-grid');
+        data.animeShows.forEach((s) => appendUniqueCard(showsGrid, seenShowIds, s, { forcedType: 'tv', isAnime: true, badgeLabel: formatGenreLabel(data.selectedGenre) }));
+        sec.appendChild(showsGrid);
+        container.appendChild(sec);
+      }
+      if (data.animeMovies && data.animeMovies.length > 0) {
+        const sec = el('section', 'mb-10 sm:mb-12');
+        sec.appendChild(createSectionHeading('Anime Movies'));
+        moviesGrid = el('div', 'media-grid');
+        data.animeMovies.forEach((m) => appendUniqueCard(moviesGrid, seenMovieIds, m, { forcedType: 'movie', isAnime: true, badgeLabel: formatGenreLabel(data.selectedGenre) }));
+        sec.appendChild(moviesGrid);
+        container.appendChild(sec);
+      }
+    } else if (data.mode === 'home') {
+      const wantMovies = route.type === 'all' || route.type === 'movie';
+      const wantShows = route.type === 'all' || route.type === 'tv';
+
+      const allMovies = wantMovies ? [...(data.trendingMovies || []), ...(data.popularMovies || [])] : [];
       if (allMovies.length > 0) {
         const sec = el('section', 'mb-10 sm:mb-12');
         sec.appendChild(createSectionHeading('Popular movies', 'Trending picks and popular titles.'));
         moviesGrid = el('div', 'media-grid');
-        allMovies.forEach((m) => moviesGrid.appendChild(createMediaCard(m, { forcedType: 'movie' })));
+        allMovies.forEach((m) => appendUniqueCard(moviesGrid, seenMovieIds, m, { forcedType: 'movie' }));
         sec.appendChild(moviesGrid);
         container.appendChild(sec);
       }
 
-      const allShows = [...(data.trendingShows || []), ...(data.popularShows || [])];
+      const allShows = wantShows ? [...(data.trendingShows || []), ...(data.popularShows || [])] : [];
       if (allShows.length > 0) {
         const sec = el('section', 'mb-10 sm:mb-12');
         sec.appendChild(createSectionHeading('TV series', 'Trending and popular shows to explore.'));
         showsGrid = el('div', 'media-grid');
-        allShows.forEach((s) => showsGrid.appendChild(createMediaCard(s, { forcedType: 'tv' })));
+        allShows.forEach((s) => appendUniqueCard(showsGrid, seenShowIds, s, { forcedType: 'tv' }));
         sec.appendChild(showsGrid);
         container.appendChild(sec);
       }
     } else if (data.mode === 'genre') {
-      if (data.movies && data.movies.length > 0) {
+      const wantMovies = route.type === 'all' || route.type === 'movie';
+      const wantShows = route.type === 'all' || route.type === 'tv';
+
+      if (wantMovies && data.movies && data.movies.length > 0) {
         const sec = el('section', 'mb-10 sm:mb-12');
         sec.appendChild(createSectionHeading('Movies'));
         moviesGrid = el('div', 'media-grid');
-        data.movies.forEach((m) => moviesGrid.appendChild(createMediaCard(m, { forcedType: 'movie', badgeLabel: data.selectedGenre })));
+        data.movies.forEach((m) => appendUniqueCard(moviesGrid, seenMovieIds, m, { forcedType: 'movie', badgeLabel: formatGenreLabel(data.selectedGenre) }));
         sec.appendChild(moviesGrid);
         container.appendChild(sec);
       }
-      if (data.shows && data.shows.length > 0) {
+      if (wantShows && data.shows && data.shows.length > 0) {
         const sec = el('section', 'mb-10 sm:mb-12');
         sec.appendChild(createSectionHeading('TV Shows'));
         showsGrid = el('div', 'media-grid');
-        data.shows.forEach((s) => showsGrid.appendChild(createMediaCard(s, { forcedType: 'tv', badgeLabel: data.selectedGenre })));
+        data.shows.forEach((s) => appendUniqueCard(showsGrid, seenShowIds, s, { forcedType: 'tv', badgeLabel: formatGenreLabel(data.selectedGenre) }));
         sec.appendChild(showsGrid);
         container.appendChild(sec);
       }
@@ -249,12 +555,12 @@
     const loadWrap = el('div', 'mt-8 mb-6 text-center flex flex-col items-center justify-center gap-3');
     const loadBtn = el(
       'button',
-      'px-8 py-3.5 rounded-2xl glass-card hover:bg-zinc-800 text-rose-400 font-bold text-xs border border-white/10 shadow-lg hover:border-rose-500/50 transition transform active:scale-95 flex items-center gap-2.5',
+      `px-8 py-3.5 rounded-2xl glass-card hover:bg-zinc-800 ${isAnimeTab ? 'text-violet-400 hover:border-violet-500/50' : 'text-rose-400 hover:border-rose-500/50'} font-bold text-xs border border-white/10 shadow-lg transition transform active:scale-95 flex items-center gap-2.5`,
       { type: 'button' }
     );
     const loadLabel = el('span');
-    loadLabel.textContent = 'Show More Titles';
-    const spinner = el('span', 'hidden w-4 h-4 border-2 border-rose-500 border-t-transparent rounded-full animate-spin');
+    loadLabel.textContent = isAnimeTab ? 'Show More Anime' : 'Show More Titles';
+    const spinner = el('span', `hidden w-4 h-4 border-2 ${isAnimeTab ? 'border-violet-500' : 'border-rose-500'} border-t-transparent rounded-full animate-spin`);
     loadBtn.append(loadLabel, spinner);
     loadWrap.appendChild(loadBtn);
     container.appendChild(loadWrap);
@@ -267,29 +573,38 @@
 
       try {
         const nextRes = await fetch(
-          `/api/home?genre=${encodeURIComponent(route.genre)}&type=${encodeURIComponent(route.type)}&page=${currentPage}`
+          `/api/home?genre=${encodeURIComponent(route.genre)}&type=${encodeURIComponent(route.type)}&subtype=${encodeURIComponent(route.subtype || 'all')}&page=${currentPage}`
         );
         const nextData = await nextRes.json();
         if (reqId !== routeRequestId) return;
 
-        const nextMovies = nextData.mode === 'home'
-          ? [...(nextData.trendingMovies || []), ...(nextData.popularMovies || [])]
-          : (nextData.movies || []);
-        const nextShows = nextData.mode === 'home'
-          ? [...(nextData.trendingShows || []), ...(nextData.popularShows || [])]
-          : (nextData.shows || []);
+        let nextMovies = [];
+        let nextShows = [];
+        if (nextData.mode === 'home') {
+          nextMovies = [...(nextData.trendingMovies || []), ...(nextData.popularMovies || [])];
+          nextShows = [...(nextData.trendingShows || []), ...(nextData.popularShows || [])];
+        } else if (nextData.mode === 'anime') {
+          nextMovies = nextData.popularAnimeMovies || [];
+          nextShows = nextData.popularAnimeShows || [];
+        } else if (nextData.mode === 'anime-genre') {
+          nextMovies = nextData.animeMovies || [];
+          nextShows = nextData.animeShows || [];
+        } else {
+          nextMovies = nextData.movies || [];
+          nextShows = nextData.shows || [];
+        }
 
         if (nextMovies.length === 0 && nextShows.length === 0) {
           hasMore = false;
           loadLabel.textContent = 'No More Titles Available';
           loadBtn.classList.add('opacity-60', 'pointer-events-none');
         } else {
-          const badge = nextData.mode === 'genre' ? nextData.selectedGenre : null;
+          const badge = nextData.mode === 'genre' || nextData.mode === 'anime-genre' ? formatGenreLabel(nextData.selectedGenre) : null;
           if (moviesGrid) {
-            nextMovies.forEach((m) => moviesGrid.appendChild(createMediaCard(m, { forcedType: 'movie', badgeLabel: badge })));
+            nextMovies.forEach((m) => appendUniqueCard(moviesGrid, seenMovieIds, m, { forcedType: 'movie', isAnime: isAnimeTab, badgeLabel: badge }));
           }
           if (showsGrid) {
-            nextShows.forEach((s) => showsGrid.appendChild(createMediaCard(s, { forcedType: 'tv', badgeLabel: badge })));
+            nextShows.forEach((s) => appendUniqueCard(showsGrid, seenShowIds, s, { forcedType: 'tv', isAnime: isAnimeTab, badgeLabel: badge }));
           }
         }
       } catch (err) {
@@ -313,7 +628,7 @@
     mainEl.replaceChildren(container);
   }
 
-  function buildHeroBanner(heroItem, heroType) {
+  function buildHeroBanner(heroItem, heroType, isAnime = false) {
     const titleText = heroItem.title || heroItem.name || 'Featured';
     const section = el(
       'section',
@@ -333,9 +648,22 @@
 
     const content = el('div', 'relative z-10 p-5 sm:p-8 lg:p-11 flex flex-col items-start max-w-3xl');
     const pills = el('div', 'flex flex-wrap items-center gap-2 mb-2.5');
-    const featBadge = el('span', 'px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-600/90 text-white border border-white/15');
-    featBadge.textContent = `Featured ${heroType === 'tv' ? 'series' : 'movie'}`;
+    const featBadge = el(
+      'span',
+      `px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+        isAnime ? 'bg-violet-600/90' : 'bg-rose-600/90'
+      } text-white border border-white/15`
+    );
+    featBadge.textContent = isAnime
+      ? `Featured anime ${heroType === 'movie' ? 'movie' : 'series'}`
+      : `Featured ${heroType === 'tv' ? 'series' : 'movie'}`;
     pills.appendChild(featBadge);
+
+    if (isAnime) {
+      const audioBadge = el('span', 'px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/60 backdrop-blur-md text-violet-200 border border-violet-400/30');
+      audioBadge.textContent = 'SUB • DUB';
+      pills.appendChild(audioBadge);
+    }
 
     if (heroItem.vote_average) {
       const ratingBadge = el('span', 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-black/60 backdrop-blur-md text-amber-300 border border-white/10');
@@ -356,7 +684,11 @@
 
     const cta = el(
       'a',
-      'inline-flex items-center gap-2.5 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-bold px-6 py-3 rounded-2xl transition transform active:scale-95 shadow-glow-md text-xs sm:text-sm uppercase tracking-wider',
+      `inline-flex items-center gap-2.5 bg-gradient-to-r ${
+        isAnime
+          ? 'from-violet-600 to-rose-600 hover:from-violet-500 hover:to-rose-500'
+          : 'from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500'
+      } text-white font-bold px-6 py-3 rounded-2xl transition transform active:scale-95 shadow-glow-md text-xs sm:text-sm uppercase tracking-wider`,
       { href: `#/watch/${encodeURIComponent(heroType)}/${encodeURIComponent(heroItem.id)}` }
     );
     cta.innerHTML = '<svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span>Watch Now</span>';
@@ -366,10 +698,23 @@
     return section;
   }
 
-  function buildContinueWatchingSection() {
-    const items = readLocalArray('streamhub_continue_watching').filter(
-      (item) => item && (item.media_type === 'movie' || item.media_type === 'tv') && item.id && item.title
-    );
+  function buildContinueWatchingSection(filterType = 'all', subtype = 'all') {
+    const matchesFilter = (item) => {
+      if (!item || (item.media_type !== 'movie' && item.media_type !== 'tv') || !item.id || !item.title) {
+        return false;
+      }
+      if (filterType === 'movie') return item.media_type === 'movie' && !item.is_anime;
+      if (filterType === 'tv') return item.media_type === 'tv' && !item.is_anime;
+      if (filterType === 'anime') {
+        if (!item.is_anime) return false;
+        if (subtype === 'movie') return item.media_type === 'movie';
+        if (subtype === 'tv') return item.media_type === 'tv';
+        return true;
+      }
+      return true;
+    };
+
+    const items = readLocalArray('streamhub_continue_watching').filter(matchesFilter);
     if (items.length === 0) return null;
 
     const section = el('section', 'mb-10 sm:mb-12');
@@ -377,7 +722,7 @@
     const grid = el('div', 'media-grid');
 
     const renderGrid = () => {
-      const current = readLocalArray('streamhub_continue_watching').slice(0, 8);
+      const current = readLocalArray('streamhub_continue_watching').filter(matchesFilter).slice(0, 8);
       grid.replaceChildren();
       if (current.length === 0) {
         section.remove();
@@ -388,12 +733,13 @@
           item.media_type === 'tv' && Number.isInteger(item.season) && Number.isInteger(item.episode)
             ? `Season ${item.season} • Episode ${item.episode}`
             : item.media_type === 'tv'
-              ? 'TV Series'
-              : 'Movie';
+              ? (item.is_anime ? 'Anime Series' : 'TV Series')
+              : (item.is_anime ? 'Anime Movie' : 'Movie');
 
         grid.appendChild(
           createMediaCard(item, {
             forcedType: item.media_type,
+            isAnime: Boolean(item.is_anime),
             season: item.season,
             episode: item.episode,
             subtitleOverride: subtitle,
@@ -418,20 +764,25 @@
   async function renderWatchView(route, reqId) {
     mainEl.replaceChildren(createLoadingState('Loading stream & details...'));
 
+    const preferredAudio = getAnimeAudio();
     const res = await fetch(
-      `/api/watch/${encodeURIComponent(route.mediaType)}/${encodeURIComponent(route.tmdbId)}?season=${route.season}&episode=${route.episode}`
+      `/api/watch/${encodeURIComponent(route.mediaType)}/${encodeURIComponent(route.tmdbId)}?season=${route.season}&episode=${route.episode}&audio=${encodeURIComponent(preferredAudio)}`
     );
     const data = await res.json();
     if (reqId !== routeRequestId) return;
 
     const details = data.details || {};
     const titleText = details.title || details.name || 'Untitled';
+    const isAnime = Boolean(data.isAnime);
+    let currentAudio = data.animeAudio === 'dub' ? 'dub' : 'sub';
+
     const currentItem = {
       id: Number(route.tmdbId),
       title: titleText,
       poster_path: details.poster_path || null,
       poster: details.poster_path || null,
       media_type: data.mediaType,
+      is_anime: isAnime,
       vote_average: details.vote_average || null,
       season: data.season,
       episode: data.episode,
@@ -447,8 +798,10 @@
     const wrapper = el('div', 'max-w-[1500px] mx-auto py-1 animate-fade-in');
 
     // Back link
-    const backLink = el('a', 'inline-flex items-center gap-2 text-zinc-400 hover:text-white transition duration-200 text-xs font-semibold mb-4 group', { href: '#/' });
-    backLink.innerHTML = '<svg class="w-4 h-4 transform group-hover:-translate-x-1 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"/></svg><span>Back to Catalog</span>';
+    const backHref = isAnime && lastCatalogType === 'anime' ? '#/?type=anime' : lastCatalogType && lastCatalogType !== 'all' ? `#/?type=${encodeURIComponent(lastCatalogType)}` : '#/';
+    const backLabelText = isAnime && lastCatalogType === 'anime' ? 'Back to Anime' : 'Back to Catalog';
+    const backLink = el('a', 'inline-flex items-center gap-2 text-zinc-400 hover:text-white transition duration-200 text-xs font-semibold mb-4 group', { href: backHref });
+    backLink.innerHTML = `<svg class="w-4 h-4 transform group-hover:-translate-x-1 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"/></svg><span>${backLabelText}</span>`;
     wrapper.appendChild(backLink);
 
     // Title & Watchlist Button
@@ -506,6 +859,16 @@
       b.textContent = `Season ${data.season} • Episode ${data.episode}`;
       metaRow.appendChild(b);
     }
+    if (isAnime) {
+      const animePill = el('span', 'px-2.5 py-1 rounded-full font-extrabold uppercase tracking-wider bg-violet-500/20 text-violet-300 border border-violet-400/35 text-[11px]');
+      animePill.textContent = data.mediaType === 'movie' ? 'Anime Movie' : 'Anime Series';
+      metaRow.appendChild(animePill);
+      if (data.animeMeta && data.animeMeta.useAbsoluteEpisode && data.animeMeta.episodeNumber) {
+        const mappedPill = el('span', 'px-2.5 py-1 rounded-full font-medium bg-zinc-900/80 text-violet-200 border border-violet-500/25 text-[11px]');
+        mappedPill.textContent = `Ep #${data.animeMeta.episodeNumber}`;
+        metaRow.appendChild(mappedPill);
+      }
+    }
     (details.genres || []).forEach((g) => {
       const b = el('span', 'hidden sm:inline-block px-2.5 py-1 rounded-full font-medium bg-white/5 text-zinc-400 border border-white/5 text-[11px]');
       b.textContent = g.name;
@@ -513,15 +876,21 @@
     });
     wrapper.appendChild(metaRow);
 
-    // Server Toolbar + Theater Mode Toggle
+    // Server Toolbar + Anime SUB/DUB Selector + Theater Mode Toggle
     const toolbar = el('div', 'glass-card p-3 rounded-2xl mb-4 flex flex-wrap items-center justify-between gap-3 shadow-glass');
+    const leftControls = el('div', 'flex flex-wrap items-center gap-3');
     const statusLabel = el('div', 'flex items-center gap-2 text-xs font-bold text-zinc-300');
-    statusLabel.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span><span>Streaming Servers:</span>';
+    statusLabel.innerHTML = `<span class="w-2 h-2 rounded-full ${isAnime ? 'bg-violet-400' : 'bg-emerald-500'} animate-pulse"></span><span>Streaming Servers:</span>`;
+    leftControls.appendChild(statusLabel);
 
     const serverGroup = el('div', 'flex flex-wrap items-center gap-2');
     const playerContainer = el('div', 'player-shell mx-auto relative bg-black rounded-2xl sm:rounded-3xl overflow-hidden shadow-[0_20px_60px_-15px_rgba(225,29,72,0.25)] border border-white/10 mb-4 transition-all duration-300');
+
+    let activeServers = data.servers || [];
+    let activeServerIndex = 0;
+
     const iframe = el('iframe', 'absolute inset-0 w-full h-full border-0', {
-      src: (data.servers[0] || {}).url || '',
+      src: (activeServers[0] || {}).url || '',
       allowfullscreen: 'true',
       webkitallowfullscreen: 'true',
       referrerpolicy: 'origin',
@@ -529,26 +898,76 @@
     });
     playerContainer.appendChild(iframe);
 
-    const serverButtons = [];
-    (data.servers || []).forEach((srv, idx) => {
-      const btn = el(
-        'button',
-        `px-3.5 py-1.5 rounded-xl text-xs font-bold transition duration-200 border flex items-center gap-1.5 ${
-          idx === 0 ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white border-rose-500/50 shadow-glow-sm' : 'glass-pill text-zinc-300 hover:text-white'
-        }`,
-        { type: 'button' }
-      );
-      btn.textContent = `⚡ ${srv.name}`;
-      btn.addEventListener('click', () => {
-        iframe.src = srv.url;
-        serverButtons.forEach((b) => {
-          b.className = 'px-3.5 py-1.5 rounded-xl text-xs font-bold transition duration-200 border flex items-center gap-1.5 glass-pill text-zinc-300 hover:text-white';
+    const serverButtonsWrap = el('div', 'flex flex-wrap items-center gap-2');
+    const renderServerButtons = () => {
+      serverButtonsWrap.replaceChildren();
+      activeServers.forEach((srv, idx) => {
+        const isActive = idx === activeServerIndex;
+        const btn = el(
+          'button',
+          `px-3.5 py-1.5 rounded-xl text-xs font-bold transition duration-200 border flex items-center gap-1.5 ${
+            isActive
+              ? isAnime
+                ? 'bg-gradient-to-r from-violet-600 to-rose-600 text-white border-violet-400/50 shadow-glow-sm'
+                : 'bg-gradient-to-r from-red-600 to-rose-600 text-white border-rose-500/50 shadow-glow-sm'
+              : 'glass-pill text-zinc-300 hover:text-white'
+          }`,
+          { type: 'button' }
+        );
+        btn.textContent = `⚡ ${srv.name}`;
+        btn.addEventListener('click', () => {
+          activeServerIndex = idx;
+          iframe.src = srv.url;
+          renderServerButtons();
         });
-        btn.className = 'px-3.5 py-1.5 rounded-xl text-xs font-bold transition duration-200 border flex items-center gap-1.5 bg-gradient-to-r from-red-600 to-rose-600 text-white border-rose-500/50 shadow-glow-sm';
+        serverButtonsWrap.appendChild(btn);
       });
-      serverButtons.push(btn);
-      serverGroup.appendChild(btn);
-    });
+    };
+    renderServerButtons();
+    serverGroup.appendChild(serverButtonsWrap);
+
+    // Anime SUB / DUB toggle
+    if (isAnime && data.serversByAudio) {
+      const audioGroup = el('div', 'audio-toggle-group', { role: 'group', 'aria-label': 'Anime audio language' });
+      const subBtn = el('button', `audio-toggle-btn ${currentAudio === 'sub' ? 'active-sub' : ''}`, {
+        type: 'button',
+        title: 'Japanese audio with English subtitles',
+      });
+      subBtn.textContent = 'SUB';
+      const dubBtn = el('button', `audio-toggle-btn ${currentAudio === 'dub' ? 'active-dub' : ''}`, {
+        type: 'button',
+        title: 'English dubbed audio',
+      });
+      dubBtn.textContent = 'DUB';
+
+      const switchAudio = (nextMode) => {
+        if (currentAudio === nextMode) return;
+        currentAudio = setAnimeAudio(nextMode);
+        subBtn.className = `audio-toggle-btn ${currentAudio === 'sub' ? 'active-sub' : ''}`;
+        dubBtn.className = `audio-toggle-btn ${currentAudio === 'dub' ? 'active-dub' : ''}`;
+
+        activeServers = data.serversByAudio[currentAudio] || activeServers;
+        if (activeServerIndex >= activeServers.length) activeServerIndex = 0;
+        const chosen = activeServers[activeServerIndex];
+        if (chosen) {
+          iframe.src = chosen.url;
+        }
+        renderServerButtons();
+        showToast({
+          icon: currentAudio === 'dub' ? '🎙️' : '💬',
+          title: `Switched to ${currentAudio.toUpperCase()}`,
+          message: currentAudio === 'dub'
+            ? 'Loading English dubbed stream.'
+            : 'Loading Japanese audio with English subtitles.',
+          duration: 2800,
+        });
+      };
+
+      subBtn.addEventListener('click', () => switchAudio('sub'));
+      dubBtn.addEventListener('click', () => switchAudio('dub'));
+      audioGroup.append(subBtn, dubBtn);
+      leftControls.appendChild(audioGroup);
+    }
 
     const theaterBtn = el('button', 'px-3 py-1.5 rounded-xl text-xs font-bold glass-pill text-zinc-300 hover:text-white transition border border-white/10', { type: 'button' });
     let isTheater = false;
@@ -576,12 +995,19 @@
     });
     serverGroup.appendChild(fsPlayerBtn);
 
-    toolbar.append(statusLabel, serverGroup);
+    toolbar.append(leftControls, serverGroup);
     wrapper.append(toolbar, playerContainer);
 
     // Pro-Tip Notice
-    const tip = el('div', 'flex items-center gap-2 text-[11px] text-zinc-400 px-3 py-2 rounded-xl bg-zinc-900/60 border border-white/5 mb-8');
-    tip.innerHTML = '<span class="text-emerald-400 font-bold">🛡️ Anti-Ad Active:</span><span>Pop-up windows, ad trackers, and popunder scripts are blocked automatically. If a stream buffers, switch servers above or press <b>F11</b> for Fullscreen.</span>';
+    const tip = el('div', 'flex flex-wrap items-center gap-2 text-[11px] text-zinc-400 px-3 py-2 rounded-xl bg-zinc-900/60 border border-white/5 mb-8');
+    if (isAnime) {
+      const hasMappedAnime = Boolean(data.animeMeta && data.animeMeta.anilistId);
+      tip.innerHTML = hasMappedAnime
+        ? '<span class="text-violet-400 font-bold">🎌 AniList SUB / DUB Ready:</span><span>Toggle <b>SUB</b> or <b>DUB</b> above anytime. If a dub isn\'t available on one server, try switching across <b>MegaPlay</b>, <b>VidNest</b>, <b>AnimePahe</b>, <b>VidPlus</b>, or <b>VidLink</b>.</span>'
+        : '<span class="text-amber-400 font-bold">⚠️ Fallback Stream:</span><span>We couldn\'t match an AniList ID for this title, so standard TMDB servers are active. Try switching servers if audio options vary.</span>';
+    } else {
+      tip.innerHTML = '<span class="text-emerald-400 font-bold">🛡️ Anti-Ad Active:</span><span>Pop-up windows, ad trackers, and popunder scripts are blocked automatically. If a stream buffers, switch servers above or press <b>F11</b> for Fullscreen.</span>';
+    }
     wrapper.appendChild(tip);
 
     // TV Season & Episode Selector
@@ -674,7 +1100,7 @@
     const recGrid = el('div', 'media-grid');
     const recs = (data.recommendations || []).filter((r) => r.poster_path);
     if (recs.length > 0) {
-      recs.forEach((item) => recGrid.appendChild(createMediaCard(item, { forcedType: data.mediaType })));
+      recs.forEach((item) => recGrid.appendChild(createMediaCard(item, { forcedType: data.mediaType, isAnime })));
     } else {
       const emptyRec = el('p', 'col-span-full text-sm text-zinc-400');
       emptyRec.textContent = data.recommendationsError
@@ -707,7 +1133,7 @@
         const nextRec = await r.json();
         if (reqId !== routeRequestId) return;
         (nextRec.results || []).filter((x) => x.poster_path).forEach((item) => {
-          recGrid.appendChild(createMediaCard(item, { forcedType: data.mediaType }));
+          recGrid.appendChild(createMediaCard(item, { forcedType: data.mediaType, isAnime }));
         });
         recPage += 1;
         recHasMore = Boolean(nextRec.has_more);
@@ -996,16 +1422,7 @@
 
   // --- Header Initialization (Genres, Search, Fullscreen, Back/Forward) ---
   function initHeader() {
-    const genreBar = document.getElementById('genre-bar');
-    GENRE_LIST.forEach(([slug, label]) => {
-      const a = el(
-        'a',
-        'genre-pill-link glass-pill px-3 py-1 rounded-full text-zinc-300 hover:text-white transition whitespace-nowrap shrink-0',
-        { href: `#/?genre=${slug}`, 'data-genre': slug }
-      );
-      a.textContent = label;
-      genreBar.appendChild(a);
-    });
+    renderGenreBar('all', '');
 
     document.getElementById('nav-back-btn').addEventListener('click', () => window.history.back());
     document.getElementById('nav-forward-btn').addEventListener('click', () => window.history.forward());
@@ -1060,12 +1477,16 @@
     document.getElementById('search-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const q = (searchInput.value || '').trim();
+      const route = parseRoute();
+      const activeType = route.name === 'home' && route.type && route.type !== 'all' ? route.type : null;
       if (!q) {
-        window.location.hash = '#/';
+        window.location.hash = activeType ? `#/?type=${encodeURIComponent(activeType)}` : '#/';
         return;
       }
       searchDropdown.classList.add('hidden');
-      window.location.hash = `#/?q=${encodeURIComponent(q)}`;
+      window.location.hash = activeType
+        ? `#/?type=${encodeURIComponent(activeType)}&q=${encodeURIComponent(q)}`
+        : `#/?q=${encodeURIComponent(q)}`;
     });
 
     let debounceTimer;
@@ -1105,8 +1526,8 @@
               const t = el('p', 'text-xs font-bold text-white group-hover:text-rose-400 truncate');
               t.textContent = item.title;
               const sub = el('div', 'flex items-center gap-2 text-[10px] text-zinc-400 mt-0.5');
-              const typeSpan = el('span', 'uppercase font-extrabold text-rose-400');
-              typeSpan.textContent = item.media_type;
+              const typeSpan = el('span', `uppercase font-extrabold ${item.is_anime ? 'text-violet-400' : 'text-rose-400'}`);
+              typeSpan.textContent = item.is_anime ? 'ANIME' : item.media_type;
               sub.appendChild(typeSpan);
               if (item.year) sub.appendChild(document.createTextNode(`• ${item.year}`));
               if (item.vote_average) {
@@ -1147,11 +1568,263 @@
     });
   }
 
+  // --- In-App Update & Patch Notes Controller ---
+  function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '';
+    const mb = bytes / (1024 * 1024);
+    return `${mb.toFixed(1)} MB`;
+  }
+
+  function initUpdater() {
+    const toastClose = document.getElementById('app-toast-close');
+    if (toastClose) toastClose.addEventListener('click', hideToast);
+
+    const headerBtn = document.getElementById('update-available-btn');
+    const headerPillLabel = document.getElementById('update-pill-label');
+    const checkBtn = document.getElementById('check-updates-btn');
+    const versionLabel = document.getElementById('app-version-label');
+
+    const modal = document.getElementById('update-modal');
+    const titleEl = document.getElementById('update-modal-title');
+    const subtitleEl = document.getElementById('update-modal-subtitle');
+    const closeBtn = document.getElementById('update-close-btn');
+    const laterBtn = document.getElementById('update-later-btn');
+    const versionRow = document.getElementById('update-version-row');
+    const curBadge = document.getElementById('update-current-badge');
+    const newBadge = document.getElementById('update-new-badge');
+    const dateBadge = document.getElementById('update-date-badge');
+    const statusBanner = document.getElementById('update-status-banner');
+    const notesSection = document.getElementById('update-notes-section');
+    const notesBody = document.getElementById('update-notes-body');
+    const progressWrap = document.getElementById('update-progress-wrap');
+    const progressLabel = document.getElementById('update-progress-label');
+    const progressPct = document.getElementById('update-progress-pct');
+    const progressBar = document.getElementById('update-progress-bar');
+    const skipBtn = document.getElementById('update-skip-btn');
+    const githubBtn = document.getElementById('update-github-btn');
+    const folderBtn = document.getElementById('update-folder-btn');
+    const primaryBtn = document.getElementById('update-primary-btn');
+
+    if (!modal || !window.streamHub || !window.streamHub.getUpdateState) return;
+
+    let latestState = null;
+
+    const closeModal = () => modal.classList.add('hidden');
+    const openModal = () => {
+      if (latestState) renderModal(latestState);
+      modal.classList.remove('hidden');
+    };
+
+    const renderModal = (state) => {
+      if (!state) return;
+      latestState = state;
+      const info = state.updateInfo;
+      const hasUpdate = Boolean(info);
+
+      if (versionLabel && state.currentVersion) {
+        versionLabel.textContent = `v${state.currentVersion}`;
+      }
+
+      // Header pulsing pill stays visible whenever a newer update exists
+      if (headerBtn) {
+        headerBtn.classList.toggle('hidden', !hasUpdate);
+        if (hasUpdate && headerPillLabel) {
+          headerPillLabel.textContent = `v${info.version}`;
+        }
+      }
+
+      // Reset sections
+      versionRow.classList.add('hidden');
+      statusBanner.classList.add('hidden');
+      notesSection.classList.add('hidden');
+      progressWrap.classList.add('hidden');
+      skipBtn.classList.add('hidden');
+      githubBtn.classList.add('hidden');
+      folderBtn.classList.add('hidden');
+      primaryBtn.classList.add('hidden');
+      primaryBtn.disabled = false;
+      laterBtn.textContent = 'Close';
+
+      if (state.status === 'checking') {
+        titleEl.textContent = 'Checking for Updates';
+        subtitleEl.textContent = `Current version: v${state.currentVersion}`;
+        statusBanner.className = 'rounded-2xl p-3.5 text-xs mb-4 border flex items-center gap-2.5 bg-zinc-900/70 border-white/10 text-zinc-300';
+        statusBanner.innerHTML = '<span class="w-4 h-4 border-2 border-violet-400 border-t-transparent rounded-full animate-spin shrink-0"></span><span>Contacting release server...</span>';
+        statusBanner.classList.remove('hidden');
+        return;
+      }
+
+      if (hasUpdate) {
+        titleEl.textContent = info.title || `New Update v${info.version}`;
+        subtitleEl.textContent = 'A newer version of StreamHUB is ready for you.';
+
+        curBadge.textContent = `v${state.currentVersion}`;
+        newBadge.textContent = `v${info.version}`;
+        if (info.publishedAt) {
+          const d = new Date(info.publishedAt);
+          if (!Number.isNaN(d.getTime())) {
+            dateBadge.textContent = d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+            dateBadge.classList.remove('hidden');
+          } else {
+            dateBadge.classList.add('hidden');
+          }
+        } else {
+          dateBadge.classList.add('hidden');
+        }
+        versionRow.classList.remove('hidden');
+
+        notesBody.replaceChildren(renderSafeMarkdown(info.notes));
+        notesSection.classList.remove('hidden');
+        notesSection.classList.add('flex');
+
+        githubBtn.classList.remove('hidden');
+        laterBtn.textContent = 'Later';
+
+        if (state.status === 'downloading') {
+          const pct = Math.max(0, Math.min(100, Number(state.downloadProgress) || 0));
+          const sizeText = state.totalBytes
+            ? `${formatBytes(state.bytesDownloaded)} / ${formatBytes(state.totalBytes)}`
+            : formatBytes(state.bytesDownloaded);
+          progressLabel.textContent = sizeText ? `Downloading (${sizeText})...` : 'Downloading update...';
+          progressPct.textContent = `${pct}%`;
+          progressBar.style.width = `${pct}%`;
+          progressWrap.classList.remove('hidden');
+
+          primaryBtn.textContent = 'Downloading...';
+          primaryBtn.disabled = true;
+          primaryBtn.classList.remove('hidden');
+        } else if (state.status === 'downloaded') {
+          statusBanner.className = 'rounded-2xl p-3.5 text-xs mb-4 border flex items-center gap-2.5 bg-emerald-500/15 border-emerald-500/35 text-emerald-200';
+          statusBanner.textContent = `✅ Downloaded ${info.assetName || 'update'}. Ready to install!`;
+          statusBanner.classList.remove('hidden');
+
+          folderBtn.classList.remove('hidden');
+          primaryBtn.textContent = state.isPortable ? 'Open New Version' : 'Install & Restart';
+          primaryBtn.classList.remove('hidden');
+        } else {
+          skipBtn.classList.remove('hidden');
+          primaryBtn.textContent = info.downloadUrl ? 'Download Update' : 'View Update';
+          primaryBtn.classList.remove('hidden');
+        }
+
+        if (state.status === 'error' && state.error) {
+          statusBanner.className = 'rounded-2xl p-3.5 text-xs mb-4 border flex items-center gap-2.5 bg-rose-500/15 border-rose-500/35 text-rose-200';
+          statusBanner.textContent = `⚠️ ${state.error}`;
+          statusBanner.classList.remove('hidden');
+        }
+        return;
+      }
+
+      if (state.status === 'up-to-date') {
+        titleEl.textContent = "You're Up to Date!";
+        subtitleEl.textContent = `StreamHUB v${state.currentVersion} is the latest version.`;
+        statusBanner.className = 'rounded-2xl p-3.5 text-xs mb-4 border flex items-center gap-2.5 bg-emerald-500/15 border-emerald-500/35 text-emerald-200';
+        statusBanner.textContent = '✅ No new updates are available right now.';
+        statusBanner.classList.remove('hidden');
+        return;
+      }
+
+      if (state.status === 'error') {
+        titleEl.textContent = 'Update Check Failed';
+        subtitleEl.textContent = `Current version: v${state.currentVersion}`;
+        statusBanner.className = 'rounded-2xl p-3.5 text-xs mb-4 border flex items-center gap-2.5 bg-rose-500/15 border-rose-500/35 text-rose-200';
+        statusBanner.textContent = `⚠️ ${state.error || 'Could not check for updates right now.'}`;
+        statusBanner.classList.remove('hidden');
+        primaryBtn.textContent = 'Try Again';
+        primaryBtn.classList.remove('hidden');
+      }
+    };
+
+    closeBtn.addEventListener('click', closeModal);
+    laterBtn.addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeModal();
+    });
+
+    headerBtn.addEventListener('click', openModal);
+
+    if (checkBtn) {
+      checkBtn.addEventListener('click', async () => {
+        openModal();
+        renderModal({ ...(latestState || { currentVersion: '1.0.0' }), status: 'checking', error: null });
+        const next = await window.streamHub.checkForUpdates({ manual: true });
+        renderModal(next);
+      });
+    }
+
+    skipBtn.addEventListener('click', async () => {
+      if (latestState && latestState.updateInfo) {
+        await window.streamHub.dismissUpdate(latestState.updateInfo.version);
+      }
+      closeModal();
+    });
+
+    githubBtn.addEventListener('click', () => {
+      window.streamHub.openUpdateRelease();
+    });
+
+    folderBtn.addEventListener('click', () => {
+      window.streamHub.showUpdateInFolder();
+    });
+
+    primaryBtn.addEventListener('click', async () => {
+      if (!latestState) return;
+      if (latestState.status === 'downloaded') {
+        const res = await window.streamHub.installUpdate();
+        if (!res || !res.ok) {
+          showToast({
+            icon: '⚠️',
+            title: 'Could not launch installer',
+            message: (res && res.error) || 'Please try "Show in Folder".',
+          });
+        }
+        return;
+      }
+      if (latestState.status === 'error' && !latestState.updateInfo) {
+        const next = await window.streamHub.checkForUpdates({ manual: true });
+        renderModal(next);
+        return;
+      }
+      if (latestState.updateInfo) {
+        await window.streamHub.downloadUpdate();
+      }
+    });
+
+    window.streamHub.getVersion().then((v) => {
+      if (versionLabel && v) versionLabel.textContent = `v${v}`;
+    });
+    window.streamHub.getUpdateState().then((state) => {
+      if (state) renderModal(state);
+    });
+    window.streamHub.onUpdateState((state) => {
+      renderModal(state);
+    });
+    window.streamHub.onUpdateAvailable(({ state, manual }) => {
+      renderModal(state);
+      const route = parseRoute();
+      if (manual || route.name !== 'watch') {
+        modal.classList.remove('hidden');
+      } else if (state && state.updateInfo) {
+        showToast({
+          icon: '🚀',
+          title: `StreamHUB v${state.updateInfo.version} Available!`,
+          message: 'A new update with patch notes is ready whenever you finish watching.',
+          duration: 12000,
+          actions: [
+            { label: 'View Patch Notes', primary: true, onClick: openModal },
+            { label: 'Later', onClick: () => {} },
+          ],
+        });
+      }
+    });
+  }
+
   window.addEventListener('hashchange', handleRouteChange);
   window.addEventListener('storage', updateWatchlistCounter);
 
   window.addEventListener('DOMContentLoaded', async () => {
     initHeader();
+    initUpdater();
     await hydrateLibraryFromDesktop();
     if (!window.location.hash) {
       window.location.hash = '#/';

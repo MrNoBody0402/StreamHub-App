@@ -50,10 +50,18 @@
         <a href="#/" data-nav="all" class="nav-type-link px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">Explore</a>
         <a href="#/?type=movie" data-nav="movie" class="nav-type-link px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">Movies</a>
         <a href="#/?type=tv" data-nav="tv" class="nav-type-link px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">TV Series</a>
+        <a href="#/?type=anime" data-nav="anime" class="nav-type-link px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap flex items-center gap-1">
+          <span>Anime</span>
+        </a>
       </nav>
 
-      <!-- Right: Watchlist, Anti-Ad Shield, Fullscreen, Search -->
+      <!-- Right: Update Alert, Watchlist, Anti-Ad Shield, Fullscreen, Search -->
       <div class="order-2 md:order-3 flex items-center gap-2 sm:gap-2.5 flex-grow sm:flex-grow-0 justify-end">
+        <button id="update-available-btn" type="button" title="New update available — view patch notes" class="hidden update-pill-pulse flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-violet-500/20 text-violet-200 hover:bg-violet-500/30 text-xs font-bold transition border border-violet-400/50 shadow-sm active:scale-95 shrink-0">
+          <span>🚀</span>
+          <span id="update-pill-label" class="hidden xl:inline">Update</span>
+        </button>
+
         <button id="adblock-btn" type="button" title="Anti-Ad Shield (Click to toggle)" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 text-xs font-bold transition border border-emerald-500/35 shadow-sm active:scale-95 shrink-0">
           <span>🛡️</span>
           <span class="hidden lg:inline">Anti-Ad</span>
@@ -135,12 +143,17 @@
           <a href="#/" class="hover:text-rose-400 transition">Explore</a>
           <a href="#/?type=movie" class="hover:text-rose-400 transition">Movies</a>
           <a href="#/?type=tv" class="hover:text-rose-400 transition">TV Series</a>
+          <a href="#/?type=anime" class="hover:text-violet-400 transition">Anime</a>
           <a href="#/watchlist" class="hover:text-rose-400 transition">Watchlist</a>
         </div>
 
         <div class="text-xs text-zinc-400 flex flex-col items-center md:items-end gap-1">
-          <span>Data provided by <button id="tmdb-link-btn" type="button" class="text-rose-400 hover:underline font-semibold">TMDB API</button></span>
-          <span class="text-[11px] text-zinc-500">StreamHUB Desktop App · No files hosted locally</span>
+          <div class="flex items-center gap-2.5">
+            <span>Data provided by <button id="tmdb-link-btn" type="button" class="text-rose-400 hover:underline font-semibold">TMDB API</button></span>
+            <span class="text-zinc-600">•</span>
+            <button id="check-updates-btn" type="button" class="text-violet-400 hover:text-violet-300 hover:underline font-semibold transition">Check for Updates</button>
+          </div>
+          <span class="text-[11px] text-zinc-500">StreamHUB Desktop App <span id="app-version-label">v1.0.0</span> · No files hosted locally</span>
         </div>
       </div>
     </div>
@@ -155,6 +168,87 @@
         <button id="confirm-cancel-btn" type="button" class="px-4 py-2 rounded-xl glass-pill text-xs font-bold text-zinc-300 hover:text-white">Cancel</button>
         <button id="confirm-ok-btn" type="button" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white shadow-glow-sm">Clear All</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Update & Patch Notes Modal -->
+  <div id="update-modal" class="hidden fixed inset-0 z-[110] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">
+    <div class="glass-dropdown rounded-3xl p-6 sm:p-7 max-w-lg w-full shadow-2xl border border-white/10 max-h-[88vh] flex flex-col">
+      <!-- Modal Header -->
+      <div class="flex items-start justify-between gap-3 mb-4">
+        <div class="flex items-start gap-3">
+          <div class="w-11 h-11 rounded-2xl bg-violet-500/20 border border-violet-400/40 flex items-center justify-center text-xl shrink-0">
+            🚀
+          </div>
+          <div>
+            <h3 id="update-modal-title" class="font-display font-bold text-lg sm:text-xl text-white leading-tight">App Updates</h3>
+            <p id="update-modal-subtitle" class="text-xs text-zinc-400 mt-0.5">Checking StreamHUB version status...</p>
+          </div>
+        </div>
+        <button id="update-close-btn" type="button" class="p-1.5 rounded-xl glass-pill text-zinc-400 hover:text-white transition" aria-label="Close update dialog">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Version Comparison Badges -->
+      <div id="update-version-row" class="hidden flex flex-wrap items-center gap-2 mb-4">
+        <span id="update-current-badge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-zinc-800 text-zinc-300 border border-white/10">v1.0.0</span>
+        <span class="text-zinc-500 text-xs font-bold">→</span>
+        <span id="update-new-badge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-violet-500/25 text-violet-200 border border-violet-400/40">v1.1.0</span>
+        <span id="update-date-badge" class="hidden px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/5 text-zinc-400 border border-white/5 ml-auto"></span>
+      </div>
+
+      <!-- Status Banner (Checking / Up to Date / Error / Downloaded) -->
+      <div id="update-status-banner" class="hidden rounded-2xl p-3.5 text-xs mb-4 border flex items-center gap-2.5"></div>
+
+      <!-- Patch Notes Scroll Box -->
+      <div id="update-notes-section" class="hidden flex-col min-h-0 mb-4">
+        <div class="flex items-center gap-2 mb-2">
+          <span class="w-1.5 h-4 bg-violet-500 rounded-full"></span>
+          <span class="text-xs font-bold uppercase tracking-wider text-zinc-300">Patch Notes</span>
+        </div>
+        <div id="update-notes-body" class="patch-notes-content bg-zinc-950/75 border border-white/10 rounded-2xl p-4 overflow-y-auto max-h-[260px] text-xs text-zinc-300 leading-relaxed"></div>
+      </div>
+
+      <!-- Download Progress Bar -->
+      <div id="update-progress-wrap" class="hidden mb-4">
+        <div class="flex items-center justify-between text-[11px] font-semibold text-zinc-300 mb-1.5">
+          <span id="update-progress-label">Downloading update...</span>
+          <span id="update-progress-pct">0%</span>
+        </div>
+        <div class="w-full h-2.5 rounded-full bg-zinc-800 overflow-hidden border border-white/5">
+          <div id="update-progress-bar" class="h-full bg-gradient-to-r from-violet-500 to-rose-500 transition-all duration-150" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Footer Actions -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/5">
+        <div class="flex items-center gap-2">
+          <button id="update-skip-btn" type="button" class="hidden px-3 py-2 rounded-xl text-[11px] font-semibold text-zinc-400 hover:text-white hover:bg-white/5 transition">Skip Version</button>
+          <button id="update-github-btn" type="button" class="hidden px-3 py-2 rounded-xl text-[11px] font-semibold text-zinc-300 hover:text-white glass-pill transition">Release Page</button>
+          <button id="update-folder-btn" type="button" class="hidden px-3 py-2 rounded-xl text-[11px] font-semibold text-zinc-300 hover:text-white glass-pill transition">Show in Folder</button>
+        </div>
+
+        <div class="flex items-center gap-2 ml-auto">
+          <button id="update-later-btn" type="button" class="px-4 py-2 rounded-xl glass-pill text-xs font-bold text-zinc-300 hover:text-white transition">Close</button>
+          <button id="update-primary-btn" type="button" class="hidden px-4 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-rose-600 hover:from-violet-500 hover:to-rose-500 text-xs font-bold text-white shadow-glow-sm transition active:scale-95">Download Update</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Non-intrusive Toast Notification (used for pushed updates during playback & quick feedback) -->
+  <div id="app-toast" class="hidden fixed bottom-5 right-5 z-[120] max-w-sm w-[calc(100%-2.5rem)] glass-dropdown rounded-2xl p-4 shadow-2xl border border-violet-500/40 animate-fade-in">
+    <div class="flex items-start gap-3">
+      <span id="app-toast-icon" class="text-lg shrink-0">🚀</span>
+      <div class="flex-grow min-w-0">
+        <p id="app-toast-title" class="text-xs font-bold text-white truncate">Update Available</p>
+        <p id="app-toast-message" class="text-[11px] text-zinc-300 mt-0.5 leading-snug"></p>
+        <div id="app-toast-actions" class="hidden mt-2.5 flex items-center gap-2"></div>
+      </div>
+      <button id="app-toast-close" type="button" class="text-zinc-500 hover:text-white text-xs p-1" aria-label="Dismiss notification">✕</button>
     </div>
   </div>
 
