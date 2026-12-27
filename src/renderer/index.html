@@ -41,15 +41,15 @@
 
       <!-- Center Navigation -->
       <nav aria-label="Main navigation" class="order-3 md:order-2 w-full md:w-auto flex items-center gap-1 overflow-x-auto no-scrollbar pt-1 md:pt-0">
-        <a href="#/" data-nav="all" class="nav-type-link px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">Explore</a>
-        <a href="#/?type=movie" data-nav="movie" class="nav-type-link px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">Movies</a>
-        <a href="#/?type=tv" data-nav="tv" class="nav-type-link px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">TV Series</a>
-        <a href="#/?type=anime" data-nav="anime" class="nav-type-link px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap flex items-center gap-1">
+        <a href="#/" data-nav="all" class="nav-type-link border border-transparent px-2 sm:px-3 py-2 rounded-lg text-sm font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">Explore</a>
+        <a href="#/?type=movie" data-nav="movie" class="nav-type-link border border-transparent px-2 sm:px-3 py-2 rounded-lg text-sm font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">Movies</a>
+        <a href="#/?type=tv" data-nav="tv" class="nav-type-link border border-transparent px-2 sm:px-3 py-2 rounded-lg text-sm font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">TV Series</a>
+        <a href="#/?type=anime" data-nav="anime" class="nav-type-link border border-transparent px-2 sm:px-3 py-2 rounded-lg text-sm font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap flex items-center gap-1">
           <span>Anime</span>
         </a>
       </nav>
 
-      <!-- Right: Update Alert, Watchlist, Anti-Ad Shield, Fullscreen, Search -->
+      <!-- Right: Update Alert, Watchlist, Anti-Ad Shield, Search -->
       <div class="order-2 md:order-3 flex items-center gap-2 sm:gap-2.5 flex-grow sm:flex-grow-0 justify-end">
         <button id="update-available-btn" type="button" title="New update available — view patch notes" class="hidden update-pill-pulse flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-violet-500/20 text-violet-200 hover:bg-violet-500/30 text-xs font-bold transition border border-violet-400/50 shadow-sm active:scale-95 shrink-0">
           <span>🚀</span>
@@ -67,15 +67,6 @@
           <span class="hidden sm:inline">Watchlist</span>
           <span id="nav-watchlist-count" class="hidden px-1.5 py-0.2 text-[10px] font-extrabold rounded-full bg-rose-600 text-white shadow-sm">0</span>
         </a>
-
-        <button id="fullscreen-btn" type="button" title="Toggle Fullscreen (F11)" class="p-2 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-white/10 hover:border-rose-500/40 transition shrink-0" aria-label="Toggle Fullscreen">
-          <svg id="fullscreen-enter-icon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-5h-4m4 0v4m0-4l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5h-4m4 0v-4m0 4l-5-5" />
-          </svg>
-          <svg id="fullscreen-exit-icon" class="w-4 h-4 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 9V4H4m0 0l5 5M15 9V4h5m0 0l-5 5M9 15v5H4m0 0l5-5m6 0l5 5m0 0v-5h-5" />
-          </svg>
-        </button>
 
         <form id="search-form" class="relative flex items-center gap-1.5 flex-grow sm:flex-grow-0 min-w-0">
           <div class="relative w-full sm:w-52 md:w-64 lg:w-72 xl:w-80">
@@ -187,7 +178,7 @@
       <div id="update-version-row" class="hidden flex flex-wrap items-center gap-2 mb-4">
         <span id="update-current-badge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-zinc-800 text-zinc-300 border border-white/10">v1.0.0</span>
         <span class="text-zinc-500 text-xs font-bold">→</span>
-        <span id="update-new-badge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-violet-500/25 text-violet-200 border border-violet-400/40">v1.1.0</span>
+        <span id="update-new-badge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-violet-500/25 text-violet-200 border border-violet-400/40">v1.1.1</span>
         <span id="update-date-badge" class="hidden px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/5 text-zinc-400 border border-white/5 ml-auto"></span>
       </div>
 

@@ -12,8 +12,8 @@ Standalone Electron desktop application for **StreamHUB** — browse trending mo
 ## Output Executables (`dist/`)
 
 After building, you'll find:
-- `dist/StreamHUB-1.1.0-Portable.exe` — Double-click to run directly with zero installation.
-- `dist/StreamHUB-1.1.0-Setup.exe` — Windows installer (adds Desktop & Start Menu shortcuts).
+- `dist/StreamHUB-1.1.1-Portable.exe` — Double-click to run directly with zero installation.
+- `dist/StreamHUB-1.1.1-Setup.exe` — Windows installer (adds Desktop & Start Menu shortcuts).
 
 ## Development Commands
 

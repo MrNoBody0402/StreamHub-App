@@ -126,11 +126,13 @@
     genreBar.querySelectorAll('.genre-pill-link').forEach((pill) => {
       const slug = pill.dataset.genre;
       const isActive = Boolean(activeGenre) && activeGenre === slug;
-      pill.classList.toggle('bg-rose-600/25', isActive && !isAnimeContext);
-      pill.classList.toggle('border-rose-500/60', isActive && !isAnimeContext);
-      pill.classList.toggle('bg-violet-600/30', isActive && isAnimeContext);
-      pill.classList.toggle('border-violet-400/60', isActive && isAnimeContext);
-      pill.classList.toggle('text-white', isActive);
+      pill.classList.toggle('genre-pill-active', isActive && !isAnimeContext);
+      pill.classList.toggle('genre-pill-active-anime', isActive && isAnimeContext);
+      if (isActive) {
+        pill.setAttribute('aria-current', 'page');
+      } else {
+        pill.removeAttribute('aria-current');
+      }
     });
   }
 
@@ -326,13 +328,19 @@
           ? !route.genre && link.dataset.nav === 'all'
           : link.dataset.nav === route.type);
 
-      link.classList.toggle('bg-white/10', isActive && !isAnimeLink);
-      link.classList.toggle('bg-violet-500/25', isActive && isAnimeLink);
-      link.classList.toggle('border', isActive && isAnimeLink);
+      link.classList.toggle('bg-rose-500/15', isActive && !isAnimeLink);
+      link.classList.toggle('border-rose-400/30', isActive && !isAnimeLink);
+      link.classList.toggle('bg-violet-500/20', isActive && isAnimeLink);
       link.classList.toggle('border-violet-400/40', isActive && isAnimeLink);
-      link.classList.toggle('text-violet-200', isActive && isAnimeLink);
+      link.classList.toggle('text-violet-100', isActive && isAnimeLink);
       link.classList.toggle('text-white', isActive && !isAnimeLink);
-      link.classList.toggle('text-zinc-300', !isActive);
+      link.classList.toggle('text-violet-300', !isActive && isAnimeLink);
+      link.classList.toggle('text-zinc-300', !isActive && !isAnimeLink);
+      if (isActive) {
+        link.setAttribute('aria-current', 'page');
+      } else {
+        link.removeAttribute('aria-current');
+      }
     });
 
     const currentType = route.name === 'home' ? route.type : lastCatalogType || 'all';
@@ -1420,20 +1428,12 @@
     }
   }
 
-  // --- Header Initialization (Genres, Search, Fullscreen, Back/Forward) ---
+  // --- Header Initialization (Genres, Search, Back/Forward) ---
   function initHeader() {
     renderGenreBar('all', '');
 
     document.getElementById('nav-back-btn').addEventListener('click', () => window.history.back());
     document.getElementById('nav-forward-btn').addEventListener('click', () => window.history.forward());
-
-    const fsBtn = document.getElementById('fullscreen-btn');
-    const fsEnter = document.getElementById('fullscreen-enter-icon');
-    const fsExit = document.getElementById('fullscreen-exit-icon');
-    const syncFsIcon = (isFull) => {
-      fsEnter.classList.toggle('hidden', isFull);
-      fsExit.classList.toggle('hidden', !isFull);
-    };
 
     const adBtn = document.getElementById('adblock-btn');
     const adCount = document.getElementById('adblock-count');
@@ -1463,11 +1463,6 @@
           syncAdBlockUi(next);
         });
       }
-      fsBtn.addEventListener('click', async () => {
-        const next = await window.streamHub.toggleFullscreen();
-        syncFsIcon(next);
-      });
-      window.streamHub.onFullscreenChanged(syncFsIcon);
       document.getElementById('tmdb-link-btn').addEventListener('click', () => {
         window.streamHub.openExternal('https://www.themoviedb.org/');
       });
