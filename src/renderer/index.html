@@ -47,6 +47,9 @@
         <a href="#/?type=anime" data-nav="anime" class="nav-type-link border border-transparent px-2 sm:px-3 py-2 rounded-lg text-sm font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap flex items-center gap-1">
           <span>Anime</span>
         </a>
+        <a href="#/calendar" data-nav="calendar" class="nav-type-link border border-transparent px-2 sm:px-3 py-2 rounded-lg text-sm font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap flex items-center gap-1.5">
+          <span>Release Calendar</span>
+        </a>
       </nav>
 
       <!-- Right: Update Alert, Watchlist, Anti-Ad Shield, Search -->
@@ -126,6 +129,7 @@
           <a href="#/?type=movie" class="hover:text-rose-400 transition">Movies</a>
           <a href="#/?type=tv" class="hover:text-rose-400 transition">TV Series</a>
           <a href="#/?type=anime" class="hover:text-violet-400 transition">Anime</a>
+          <a href="#/calendar" class="hover:text-sky-400 transition">Release Calendar</a>
           <a href="#/watchlist" class="hover:text-rose-400 transition">Watchlist</a>
         </div>
 
@@ -216,6 +220,113 @@
         <div class="flex items-center gap-2 ml-auto">
           <button id="update-later-btn" type="button" class="px-4 py-2 rounded-xl glass-pill text-xs font-bold text-zinc-300 hover:text-white transition">Close</button>
           <button id="update-primary-btn" type="button" class="hidden px-4 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-rose-600 hover:from-violet-500 hover:to-rose-500 text-xs font-bold text-white shadow-glow-sm transition active:scale-95">Download Update</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AniList Account & Login Modal -->
+  <div id="anilist-modal" class="hidden fixed inset-0 z-[115] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="anilist-modal-title">
+    <div class="glass-dropdown rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-sky-500/25 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-3 mb-5">
+        <div class="flex items-center gap-3">
+          <div class="w-11 h-11 rounded-2xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center font-display font-black text-sky-300 text-base shrink-0">
+            AL
+          </div>
+          <div>
+            <h3 id="anilist-modal-title" class="font-display font-bold text-lg text-white leading-tight">AniList Account</h3>
+            <p id="anilist-modal-subtitle" class="text-xs text-zinc-400 mt-0.5">Sync Watching, Planning &amp; Complete anime</p>
+          </div>
+        </div>
+        <button id="anilist-close-btn" type="button" class="p-1.5 rounded-xl glass-pill text-zinc-400 hover:text-white transition" aria-label="Close AniList dialog">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div id="anilist-error-banner" class="hidden rounded-2xl p-3 text-xs mb-4 border bg-rose-500/15 border-rose-500/35 text-rose-200"></div>
+
+      <!-- Logged-out View -->
+      <div id="anilist-logged-out-view" class="space-y-4">
+        <p class="text-xs text-zinc-300 leading-relaxed">
+          Connect your <span class="text-sky-300 font-semibold">AniList</span> account to track anime movies and TV series as <b class="text-sky-300">Watching</b>, <b class="text-amber-300">Planning</b>, or <b class="text-emerald-300">Complete</b> right from StreamHUB.
+        </p>
+
+        <div id="anilist-client-id-section" class="rounded-2xl bg-zinc-950/70 border border-white/10 p-4 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <label for="anilist-client-id-input" class="text-[11px] font-bold uppercase tracking-wider text-zinc-300">AniList Client ID</label>
+            <button id="anilist-open-dev-btn" type="button" class="text-[11px] font-semibold text-sky-400 hover:text-sky-300 hover:underline transition">Get Client ID ↗</button>
+          </div>
+          <input
+            id="anilist-client-id-input"
+            type="text"
+            inputmode="numeric"
+            placeholder="e.g. 12345"
+            class="w-full bg-zinc-900 text-white px-3 py-2 rounded-xl border border-white/10 focus:outline-none focus:border-sky-400 text-xs font-mono placeholder-zinc-500"
+          />
+          <p class="text-[10px] text-zinc-400 leading-relaxed">
+            On AniList Developer Settings, create an app and set Redirect URL to:
+            <code class="px-1 py-0.5 rounded bg-zinc-800 text-sky-300 select-all">https://anilist.co/api/v2/oauth/pin</code>
+          </p>
+        </div>
+
+        <button id="anilist-oauth-login-btn" type="button" class="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold text-xs uppercase tracking-wider shadow-lg transition active:scale-[0.98] flex items-center justify-center gap-2">
+          <span>Sign in with AniList</span>
+        </button>
+
+        <details class="rounded-2xl bg-zinc-950/50 border border-white/10 p-3.5 group">
+          <summary class="text-[11px] font-semibold text-zinc-400 hover:text-white cursor-pointer select-none">
+            Or paste an access token manually
+          </summary>
+          <div class="mt-3 space-y-2.5">
+            <textarea
+              id="anilist-token-input"
+              rows="3"
+              placeholder="Paste your AniList Bearer token here..."
+              class="w-full bg-zinc-900 text-white px-3 py-2 rounded-xl border border-white/10 focus:outline-none focus:border-sky-400 text-[11px] font-mono placeholder-zinc-500 resize-none"
+            ></textarea>
+            <button id="anilist-token-login-btn" type="button" class="w-full py-2 rounded-xl glass-pill hover:bg-sky-500/20 hover:border-sky-400/50 text-sky-300 font-bold text-xs transition">
+              Connect with Token
+            </button>
+          </div>
+        </details>
+      </div>
+
+      <!-- Logged-in View -->
+      <div id="anilist-logged-in-view" class="hidden space-y-4">
+        <div class="flex items-center gap-3.5 p-3.5 rounded-2xl bg-zinc-950/70 border border-white/10">
+          <img id="anilist-user-avatar" src="" alt="AniList Avatar" class="w-12 h-12 rounded-xl object-cover border border-sky-400/40 bg-zinc-900 shrink-0 hidden" />
+          <div id="anilist-user-avatar-fallback" class="w-12 h-12 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center font-black text-sky-300 shrink-0">AL</div>
+          <div class="min-w-0 flex-grow">
+            <p id="anilist-user-name" class="font-display font-bold text-base text-white truncate">AniList User</p>
+            <p id="anilist-user-stats" class="text-[11px] text-zinc-400 truncate">Synced with AniList</p>
+          </div>
+          <button id="anilist-profile-btn" type="button" class="px-2.5 py-1.5 rounded-lg glass-pill text-[11px] font-semibold text-sky-300 hover:text-white shrink-0">Profile ↗</button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <a href="#/?type=anime&subtype=mylist&liststatus=CURRENT" id="anilist-stat-watching-link" class="p-3 rounded-2xl bg-sky-500/10 border border-sky-400/25 hover:border-sky-400/60 text-center transition">
+            <p id="anilist-count-watching" class="font-display font-black text-xl text-sky-300">0</p>
+            <p class="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mt-0.5">Watching</p>
+          </a>
+          <a href="#/?type=anime&subtype=mylist&liststatus=PLANNING" id="anilist-stat-planning-link" class="p-3 rounded-2xl bg-amber-500/10 border border-amber-400/25 hover:border-amber-400/60 text-center transition">
+            <p id="anilist-count-planning" class="font-display font-black text-xl text-amber-300">0</p>
+            <p class="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mt-0.5">Planning</p>
+          </a>
+          <a href="#/?type=anime&subtype=mylist&liststatus=COMPLETED" id="anilist-stat-completed-link" class="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 hover:border-emerald-400/60 text-center transition">
+            <p id="anilist-count-completed" class="font-display font-black text-xl text-emerald-300">0</p>
+            <p class="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mt-0.5">Complete</p>
+          </a>
+        </div>
+
+        <div class="flex items-center gap-2 pt-2 border-t border-white/5">
+          <button id="anilist-sync-btn" type="button" class="flex-grow py-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-bold text-xs transition">
+            ↻ Sync Now
+          </button>
+          <button id="anilist-logout-btn" type="button" class="px-4 py-2.5 rounded-xl glass-pill hover:bg-rose-600/20 hover:border-rose-500/40 text-rose-300 font-bold text-xs transition">
+            Sign Out
+          </button>
         </div>
       </div>
     </div>

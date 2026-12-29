@@ -36,7 +36,11 @@ function createMediaCard(item, options = {}) {
     season = null,
     episode = null,
     isAnime = false,
+    posterUrl = null,
+    onClick = null,
     onRemove = null,
+    footerNode = null,
+    statusBadge = null,
   } = options;
 
   const mediaType = forcedType || item.media_type || (item.first_air_date || item.name ? 'tv' : 'movie');
@@ -55,16 +59,23 @@ function createMediaCard(item, options = {}) {
   const query = queryParts.length > 0 ? `?${queryParts.join('&')}` : '';
   const targetHref = `#/watch/${encodeURIComponent(mediaType)}/${encodeURIComponent(item.id)}${query}`;
 
-  const link = el('a', 'block', { href: targetHref });
+  const link = el('a', 'block', { href: onClick ? '#/' : targetHref });
+  if (typeof onClick === 'function') {
+    link.addEventListener('click', (e) => {
+      e.preventDefault();
+      onClick(e);
+    });
+  }
 
   const posterBox = el(
     'div',
-    'relative aspect-[2/3] w-full rounded-2xl overflow-hidden glass-card border border-white/10 group-hover:border-rose-500/60 group-hover:shadow-[0_12px_30px_-5px_rgba(225,29,72,0.35)] transition-all duration-300'
+    `relative aspect-[2/3] w-full rounded-2xl overflow-hidden glass-card border border-white/10 ${itemIsAnime ? 'group-hover:border-sky-400/60 group-hover:shadow-[0_12px_30px_-5px_rgba(14,165,233,0.3)]' : 'group-hover:border-rose-500/60 group-hover:shadow-[0_12px_30px_-5px_rgba(225,29,72,0.35)]'} transition-all duration-300`
   );
 
-  if (typeof posterPath === 'string' && posterPath.startsWith('/')) {
+  const resolvedPosterSrc = posterUrl || (typeof posterPath === 'string' && posterPath.startsWith('/') ? `${TMDB_IMG_W500}${posterPath}` : '');
+  if (resolvedPosterSrc) {
     const img = el('img', 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-500', {
-      src: `${TMDB_IMG_W500}${posterPath}`,
+      src: resolvedPosterSrc,
       alt: titleText,
       loading: 'lazy',
     });
@@ -97,6 +108,15 @@ function createMediaCard(item, options = {}) {
   badges.appendChild(typeBadge);
   posterBox.appendChild(badges);
 
+  if (statusBadge && statusBadge.label) {
+    const statusPill = el(
+      'span',
+      `absolute bottom-2.5 left-2.5 z-10 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider backdrop-blur-md border shadow-sm pointer-events-none ${statusBadge.className || 'bg-sky-500/85 text-white border-sky-300/40'}`
+    );
+    statusPill.textContent = statusBadge.label;
+    posterBox.appendChild(statusPill);
+  }
+
   posterBox.appendChild(createPlayOverlay());
   link.appendChild(posterBox);
 
@@ -118,6 +138,10 @@ function createMediaCard(item, options = {}) {
   link.appendChild(meta);
 
   wrapper.appendChild(link);
+
+  if (footerNode) {
+    wrapper.appendChild(footerNode);
+  }
 
   if (typeof onRemove === 'function') {
     const removeBtn = el(

@@ -6,6 +6,8 @@ const { URL } = require('node:url');
 const tmdb = require('./tmdbService');
 const { AntiAdShield, isExtraAdHost } = require('./adBlocker');
 const { UpdateService, DEFAULT_REPO, isAllowedReleaseUrl } = require('./updateService');
+const { AniListAuthService } = require('./anilistAuthService');
+const { resolveAnimeMapping, getAnimeReleaseCalendar } = require('./animeService');
 
 const PREFERRED_PORT = 45821;
 const RENDERER_DIR = path.resolve(__dirname, '../renderer');
@@ -26,6 +28,7 @@ let server = null;
 let serverBaseUrl = '';
 let antiAdShield = null;
 let updateService = null;
+let anilistService = null;
 let statsEmitTimer = null;
 
 function getStateFilePath() {
@@ -133,6 +136,64 @@ function startLocalServer() {
           const page = Math.max(1, Number.parseInt(reqUrl.searchParams.get('page') || '1', 10) || 1);
           const data = await tmdb.getPersonDetails(personId, page);
           return sendJson(res, 200, data);
+        }
+
+        if (pathname === '/api/anime/calendar') {
+          const force = reqUrl.searchParams.get('refresh') === '1';
+          const data = await getAnimeReleaseCalendar({ force });
+          return sendJson(res, 200, data);
+        }
+
+        if (pathname === '/api/resolve-tmdb') {
+          const title = (reqUrl.searchParams.get('title') || '').trim();
+          const romaji = (reqUrl.searchParams.get('romaji') || '').trim();
+          const year = Number.parseInt(reqUrl.searchParams.get('year') || '', 10) || null;
+          const format = (reqUrl.searchParams.get('format') || 'TV').toUpperCase();
+          const wantType = format === 'MOVIE' ? 'movie' : 'tv';
+
+          const queries = [title, romaji].filter((v, i, arr) => v && arr.indexOf(v) === i);
+          let best = null;
+          let bestScore = -Infinity;
+
+          for (const q of queries) {
+            const candidates = await tmdb.searchMedia(q);
+            for (const c of candidates) {
+              let score = 0;
+              const cType = c.media_type;
+              if (cType === wantType) score += 60;
+              const isAnime = Array.isArray(c.genre_ids) && c.genre_ids.includes(16) && c.original_language === 'ja';
+              if (isAnime) score += 80;
+              const cTitle = String(c.title || c.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+              const qNorm = q.toLowerCase().replace(/[^a-z0-9]/g, '');
+              if (cTitle && qNorm) {
+                if (cTitle === qNorm) score += 100;
+                else if (cTitle.includes(qNorm) || qNorm.includes(cTitle)) score += 45;
+              }
+              const cDate = c.release_date || c.first_air_date || '';
+              const cYear = cDate ? Number.parseInt(cDate.slice(0, 4), 10) : null;
+              if (year && cYear) {
+                const diff = Math.abs(cYear - year);
+                if (diff === 0) score += 50;
+                else if (diff === 1) score += 25;
+                else score -= Math.min(30, diff * 4);
+              }
+              if (score > bestScore) {
+                bestScore = score;
+                best = c;
+              }
+            }
+            if (best && bestScore >= 200) break;
+          }
+
+          if (!best) {
+            return sendJson(res, 404, { found: false });
+          }
+          return sendJson(res, 200, {
+            found: true,
+            id: best.id,
+            media_type: best.media_type || wantType,
+            title: best.title || best.name || title,
+          });
         }
 
         if (pathname === '/api/search') {
@@ -389,7 +450,9 @@ function registerIpcHandlers() {
   ipcMain.handle('app:open-external', (_event, targetUrl) => {
     if (
       typeof targetUrl === 'string' &&
-      (targetUrl.startsWith('https://www.themoviedb.org/') || isAllowedReleaseUrl(targetUrl, DEFAULT_REPO))
+      (targetUrl.startsWith('https://www.themoviedb.org/') ||
+        targetUrl.startsWith('https://anilist.co/') ||
+        isAllowedReleaseUrl(targetUrl, DEFAULT_REPO))
     ) {
       shell.openExternal(targetUrl);
       return true;
@@ -450,6 +513,107 @@ function registerIpcHandlers() {
 
   ipcMain.handle('update:open-release', () => {
     return updateService ? updateService.openReleasePage() : false;
+  });
+
+  // --- AniList Account & Tracking IPC ---
+  ipcMain.handle('anilist:get-state', () => {
+    return anilistService ? anilistService.getPublicState() : null;
+  });
+
+  ipcMain.handle('anilist:set-client-id', (_event, clientId) => {
+    return anilistService ? anilistService.setClientId(clientId) : null;
+  });
+
+  ipcMain.handle('anilist:login-popup', async (_event, payload) => {
+    if (!anilistService) return { ok: false, error: 'AniList service unavailable.' };
+    try {
+      const clientId = payload && typeof payload.clientId === 'string' ? payload.clientId : '';
+      return await anilistService.openLoginPopup(mainWindow, clientId);
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || 'AniList login failed.' };
+    }
+  });
+
+  ipcMain.handle('anilist:login-token', async (_event, token) => {
+    if (!anilistService) return { ok: false, error: 'AniList service unavailable.' };
+    try {
+      const state = await anilistService.loginWithToken(token);
+      return { ok: true, state };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || 'Invalid AniList token.' };
+    }
+  });
+
+  ipcMain.handle('anilist:open-dev-settings', () => {
+    return anilistService ? anilistService.openDeveloperSettings() : false;
+  });
+
+  ipcMain.handle('anilist:logout', () => {
+    return anilistService ? anilistService.logout() : null;
+  });
+
+  ipcMain.handle('anilist:sync', async () => {
+    return anilistService ? anilistService.sync() : null;
+  });
+
+  ipcMain.handle('anilist:save-status', async (_event, payload) => {
+    if (!anilistService) return { ok: false, error: 'AniList service unavailable.' };
+    try {
+      if (!payload || typeof payload !== 'object') {
+        throw new Error('Missing anime details.');
+      }
+
+      let anilistId = Number(payload.anilistId || 0) || null;
+      let totalEpisodes = Number(payload.totalEpisodes || 0) || null;
+      let progress = Number.isInteger(payload.progress) ? payload.progress : null;
+
+      if (!anilistId) {
+        const mediaType = payload.mediaType === 'movie' ? 'movie' : 'tv';
+        const pseudoDetails = {
+          id: payload.tmdbId || 0,
+          title: payload.title || '',
+          name: payload.title || '',
+          original_title: payload.originalTitle || '',
+          original_name: payload.originalTitle || '',
+          release_date: payload.year ? `${payload.year}-01-01` : '',
+          first_air_date: payload.year ? `${payload.year}-01-01` : '',
+        };
+        const mapped = await resolveAnimeMapping(
+          pseudoDetails,
+          mediaType,
+          payload.season || 1,
+          payload.episode || 1
+        );
+        if (!mapped || !mapped.anilistId) {
+          throw new Error(`Couldn't find "${payload.title || 'this title'}" on AniList.`);
+        }
+        anilistId = mapped.anilistId;
+        if (mapped.episodeNumber && progress === null && mediaType === 'tv') {
+          progress = mapped.episodeNumber;
+        }
+        if (mediaType === 'movie' && !totalEpisodes) {
+          totalEpisodes = 1;
+        }
+      }
+
+      return await anilistService.saveEntry({
+        anilistId,
+        status: payload.status,
+        progress,
+        totalEpisodes,
+      });
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || 'Could not update AniList.' };
+    }
+  });
+
+  ipcMain.handle('anilist:delete-entry', async (_event, entryId) => {
+    if (!anilistService) return { ok: false, error: 'AniList service unavailable.' };
+    try {
+      return await anilistService.deleteEntry(entryId);
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || 'Could not remove AniList entry.' };
+    }
   });
 
   ipcMain.handle('library:get', () => {
@@ -518,6 +682,16 @@ app.whenReady().then(async () => {
     },
   });
 
+  anilistService = new AniListAuthService({
+    readState: readPersistedState,
+    writeState: writePersistedState,
+    onStateChange: (state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('anilist:state', state);
+      }
+    },
+  });
+
   registerIpcHandlers();
   await Promise.all([
     startLocalServer(),
@@ -527,6 +701,7 @@ app.whenReady().then(async () => {
   ]);
   createWindow();
   updateService.start();
+  anilistService.hydrate().catch(() => {});
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

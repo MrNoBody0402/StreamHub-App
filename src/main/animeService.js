@@ -402,9 +402,193 @@ function buildAnimeServers({ animeMeta, audio = 'sub', mediaType = 'tv', tmdbId,
   return servers;
 }
 
+const calendarCache = { data: null, timestamp: 0 };
+const CALENDAR_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+function mapCalendarMedia(m) {
+  if (!m || !m.id || m.isAdult) return null;
+  return {
+    anilistId: m.id,
+    malId: m.idMal || null,
+    title: m.title?.english || m.title?.romaji || m.title?.native || 'Untitled',
+    titleRomaji: m.title?.romaji || '',
+    format: m.format || 'TV',
+    status: m.status || '',
+    episodes: m.episodes || null,
+    season: m.season || null,
+    seasonYear: m.seasonYear || null,
+    startDate: m.startDate || null,
+    coverImage: m.coverImage?.large || m.coverImage?.medium || null,
+    averageScore: m.averageScore ? Number((m.averageScore / 10).toFixed(1)) : null,
+    popularity: m.popularity || 0,
+    siteUrl: m.siteUrl || `https://anilist.co/anime/${m.id}`,
+    genres: Array.isArray(m.genres) ? m.genres.slice(0, 3) : [],
+  };
+}
+
+async function getAnimeReleaseCalendar({ force = false } = {}) {
+  if (!force && calendarCache.data && Date.now() - calendarCache.timestamp < CALENDAR_CACHE_TTL_MS) {
+    return calendarCache.data;
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const startSec = nowSec - 2 * 3600; // Include recently aired within last 2 hours
+  const endSec = nowSec + 7 * 86400; // Next 7 days
+
+  const query = `
+    query ($start: Int, $end: Int) {
+      airing1: Page(page: 1, perPage: 50) {
+        airingSchedules(airingAt_greater: $start, airingAt_lesser: $end, sort: TIME) {
+          id
+          episode
+          airingAt
+          media {
+            id
+            idMal
+            format
+            status
+            episodes
+            isAdult
+            averageScore
+            popularity
+            genres
+            siteUrl
+            season
+            seasonYear
+            startDate { year month day }
+            title { english romaji native }
+            coverImage { medium large }
+          }
+        }
+      }
+      airing2: Page(page: 2, perPage: 50) {
+        airingSchedules(airingAt_greater: $start, airingAt_lesser: $end, sort: TIME) {
+          id
+          episode
+          airingAt
+          media {
+            id
+            idMal
+            format
+            status
+            episodes
+            isAdult
+            averageScore
+            popularity
+            genres
+            siteUrl
+            season
+            seasonYear
+            startDate { year month day }
+            title { english romaji native }
+            coverImage { medium large }
+          }
+        }
+      }
+      upcomingMovies: Page(page: 1, perPage: 24) {
+        media(type: ANIME, format: MOVIE, status: NOT_YET_RELEASED, isAdult: false, sort: POPULARITY_DESC) {
+          id
+          idMal
+          format
+          status
+          episodes
+          isAdult
+          averageScore
+          popularity
+          genres
+          siteUrl
+          season
+          seasonYear
+          startDate { year month day }
+          title { english romaji native }
+          coverImage { medium large }
+        }
+      }
+      upcomingTv: Page(page: 1, perPage: 24) {
+        media(type: ANIME, format_in: [TV, TV_SHORT, ONA], status: NOT_YET_RELEASED, isAdult: false, sort: POPULARITY_DESC) {
+          id
+          idMal
+          format
+          status
+          episodes
+          isAdult
+          averageScore
+          popularity
+          genres
+          siteUrl
+          season
+          seasonYear
+          startDate { year month day }
+          title { english romaji native }
+          coverImage { medium large }
+        }
+      }
+    }
+  `;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    const res = await fetch(ANILIST_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'User-Agent': 'StreamHUB-Desktop/1.1',
+      },
+      body: JSON.stringify({ query, variables: { start: startSec, end: endSec } }),
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      throw new Error(`AniList HTTP ${res.status}`);
+    }
+    const json = await res.json();
+    const rawSchedules = [
+      ...(json?.data?.airing1?.airingSchedules || []),
+      ...(json?.data?.airing2?.airingSchedules || []),
+    ];
+
+    const airingWeek = [];
+    for (const s of rawSchedules) {
+      const m = mapCalendarMedia(s?.media);
+      if (!m) continue;
+      if (m.format === 'MUSIC') continue;
+      airingWeek.push({
+        scheduleId: s.id,
+        episode: s.episode,
+        airingAt: s.airingAt,
+        media: m,
+      });
+    }
+
+    const upcomingMovies = (json?.data?.upcomingMovies?.media || [])
+      .map(mapCalendarMedia)
+      .filter(Boolean);
+
+    const upcomingTv = (json?.data?.upcomingTv?.media || [])
+      .map(mapCalendarMedia)
+      .filter(Boolean);
+
+    const result = {
+      generatedAt: new Date().toISOString(),
+      airingWeek,
+      upcomingMovies,
+      upcomingTv,
+    };
+
+    calendarCache.data = result;
+    calendarCache.timestamp = Date.now();
+    return result;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 module.exports = {
   ANIME_SERVER_TEMPLATES,
   isAnimeMedia,
   resolveAnimeMapping,
   buildAnimeServers,
+  getAnimeReleaseCalendar,
 };

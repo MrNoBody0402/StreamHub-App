@@ -392,6 +392,38 @@ class UpdateService {
     });
   }
 
+  async downloadUpdateAsset(info, destPath) {
+    try {
+      return await this.downloadWithRedirects(info.downloadUrl, destPath);
+    } catch (err) {
+      if (!err || err.message !== 'Download failed with HTTP 404') {
+        throw err;
+      }
+
+      const { release } = await this.fetchLatestRelease();
+      if (
+        !release ||
+        compareVersions(release.version, this.currentVersion) <= 0 ||
+        !release.downloadUrl
+      ) {
+        throw err;
+      }
+
+      const safeFileName = (release.assetName || `StreamHUB-${release.version}-Update.exe`)
+        .replace(/[^a-zA-Z0-9._-]/g, '_');
+      const refreshedPath = path.join(path.dirname(destPath), safeFileName);
+
+      this.updateState({
+        updateInfo: release,
+        downloadProgress: 0,
+        bytesDownloaded: 0,
+        totalBytes: release.assetSize || 0,
+      });
+
+      return this.downloadWithRedirects(release.downloadUrl, refreshedPath);
+    }
+  }
+
   async downloadUpdate() {
     if (this.downloadInFlight) return this.downloadInFlight;
 
@@ -420,7 +452,7 @@ class UpdateService {
       error: null,
     });
 
-    this.downloadInFlight = this.downloadWithRedirects(info.downloadUrl, destPath)
+    this.downloadInFlight = this.downloadUpdateAsset(info, destPath)
       .then((res) => {
         this.updateState({
           status: 'downloaded',

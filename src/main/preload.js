@@ -40,4 +40,18 @@ contextBridge.exposeInMainWorld('streamHub', {
     ipcRenderer.on('update:available', handler);
     return () => ipcRenderer.removeListener('update:available', handler);
   },
+  anilistGetState: () => ipcRenderer.invoke('anilist:get-state'),
+  anilistSetClientId: (clientId) => ipcRenderer.invoke('anilist:set-client-id', clientId),
+  anilistLoginPopup: (payload) => ipcRenderer.invoke('anilist:login-popup', payload),
+  anilistLoginToken: (token) => ipcRenderer.invoke('anilist:login-token', token),
+  anilistOpenDevSettings: () => ipcRenderer.invoke('anilist:open-dev-settings'),
+  anilistLogout: () => ipcRenderer.invoke('anilist:logout'),
+  anilistSync: () => ipcRenderer.invoke('anilist:sync'),
+  anilistSaveStatus: (payload) => ipcRenderer.invoke('anilist:save-status', payload),
+  anilistDeleteEntry: (entryId) => ipcRenderer.invoke('anilist:delete-entry', entryId),
+  onAniListState: (callback) => {
+    const handler = (_event, state) => callback(state);
+    ipcRenderer.on('anilist:state', handler);
+    return () => ipcRenderer.removeListener('anilist:state', handler);
+  },
 });

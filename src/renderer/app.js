@@ -147,6 +147,597 @@
   let lastCatalogType = 'all';
   let toastTimer = null;
 
+  // --- AniList Account & Tracking State ---
+  const ANILIST_STATUS_OPTIONS = [
+    { key: 'CURRENT', label: 'Watching', activeClass: 'active-watching', badgeClass: 'bg-sky-600/90 text-white border-sky-300/40', dotClass: 'bg-sky-400' },
+    { key: 'PLANNING', label: 'Planning', activeClass: 'active-planning', badgeClass: 'bg-amber-600/90 text-white border-amber-300/40', dotClass: 'bg-amber-400' },
+    { key: 'COMPLETED', label: 'Complete', activeClass: 'active-complete', badgeClass: 'bg-emerald-600/90 text-white border-emerald-300/40', dotClass: 'bg-emerald-400' },
+  ];
+
+  const ANILIST_STATUS_BY_KEY = Object.fromEntries(ANILIST_STATUS_OPTIONS.map((o) => [o.key, o]));
+
+  let anilistState = {
+    connected: false,
+    hasDefaultClientId: false,
+    clientId: '',
+    user: null,
+    counts: { CURRENT: 0, PLANNING: 0, COMPLETED: 0 },
+    entries: [],
+    syncing: false,
+    error: null,
+  };
+  let openQuickMenuEl = null;
+
+  function closeQuickMenu() {
+    if (openQuickMenuEl) {
+      openQuickMenuEl.remove();
+      openQuickMenuEl = null;
+    }
+  }
+
+  function normAniTitle(str) {
+    return String(str || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function findAniListEntry({ anilistId = null, title = '', originalTitle = '', year = null, mediaType = 'tv' } = {}) {
+    if (!anilistState.connected || !Array.isArray(anilistState.entries) || anilistState.entries.length === 0) {
+      return null;
+    }
+    if (anilistId) {
+      const byId = anilistState.entries.find((e) => Number(e.anilistId) === Number(anilistId));
+      if (byId) return byId;
+    }
+    const targetTitles = [normAniTitle(title), normAniTitle(originalTitle)].filter(Boolean);
+    if (targetTitles.length === 0) return null;
+
+    const wantMovie = mediaType === 'movie';
+    let best = null;
+    let bestScore = 0;
+
+    for (const entry of anilistState.entries) {
+      const entryTitles = [
+        normAniTitle(entry.title),
+        normAniTitle(entry.titleEnglish),
+        normAniTitle(entry.titleRomaji),
+        normAniTitle(entry.titleNative),
+      ].filter(Boolean);
+
+      let score = 0;
+      for (const tt of targetTitles) {
+        for (const et of entryTitles) {
+          if (et === tt) {
+            score = Math.max(score, 100);
+          }
+        }
+      }
+      if (score === 0) continue;
+
+      const isMovieFormat = entry.format === 'MOVIE';
+      if (wantMovie === isMovieFormat) score += 25;
+
+      const targetYear = year ? Number.parseInt(String(year).slice(0, 4), 10) : null;
+      if (targetYear && entry.year) {
+        const diff = Math.abs(entry.year - targetYear);
+        if (diff === 0) score += 20;
+        else if (diff === 1) score += 10;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = entry;
+      }
+    }
+
+    return bestScore >= 100 ? best : null;
+  }
+
+  function openAniListModal() {
+    const modal = document.getElementById('anilist-modal');
+    if (modal) {
+      renderAniListModal(anilistState);
+      modal.classList.remove('hidden');
+    }
+  }
+
+  function closeAniListModal() {
+    const modal = document.getElementById('anilist-modal');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  function renderAniListModal(state) {
+    const errBanner = document.getElementById('anilist-error-banner');
+    const outView = document.getElementById('anilist-logged-out-view');
+    const inView = document.getElementById('anilist-logged-in-view');
+    const clientIdSection = document.getElementById('anilist-client-id-section');
+    const clientIdInput = document.getElementById('anilist-client-id-input');
+    const avatarImg = document.getElementById('anilist-user-avatar');
+    const avatarFallback = document.getElementById('anilist-user-avatar-fallback');
+    const nameEl = document.getElementById('anilist-user-name');
+    const statsEl = document.getElementById('anilist-user-stats');
+    const countW = document.getElementById('anilist-count-watching');
+    const countP = document.getElementById('anilist-count-planning');
+    const countC = document.getElementById('anilist-count-completed');
+    const syncBtn = document.getElementById('anilist-sync-btn');
+    const subtitleEl = document.getElementById('anilist-modal-subtitle');
+
+    if (!outView || !inView) return;
+
+    if (state.error) {
+      errBanner.textContent = `⚠️ ${state.error}`;
+      errBanner.classList.remove('hidden');
+    } else {
+      errBanner.classList.add('hidden');
+    }
+
+    if (clientIdInput && document.activeElement !== clientIdInput && state.clientId) {
+      clientIdInput.value = state.clientId;
+    }
+    if (clientIdSection) {
+      clientIdSection.classList.toggle('hidden', Boolean(state.hasDefaultClientId && !state.clientId));
+    }
+
+    if (state.connected && state.user) {
+      outView.classList.add('hidden');
+      inView.classList.remove('hidden');
+      subtitleEl.textContent = `Linked as ${state.user.name}`;
+      nameEl.textContent = state.user.name;
+      statsEl.textContent = `${state.user.animeCount || 0} anime · ${state.user.episodesWatched || 0} episodes watched`;
+
+      if (state.user.avatar) {
+        avatarImg.src = state.user.avatar;
+        avatarImg.classList.remove('hidden');
+        avatarFallback.classList.add('hidden');
+      } else {
+        avatarImg.classList.add('hidden');
+        avatarFallback.classList.remove('hidden');
+      }
+
+      countW.textContent = String(state.counts?.CURRENT || 0);
+      countP.textContent = String(state.counts?.PLANNING || 0);
+      countC.textContent = String(state.counts?.COMPLETED || 0);
+      syncBtn.textContent = state.syncing ? '↻ Syncing...' : '↻ Sync Now';
+      syncBtn.disabled = Boolean(state.syncing);
+    } else {
+      inView.classList.add('hidden');
+      outView.classList.remove('hidden');
+      subtitleEl.textContent = 'Sync Watching, Planning & Complete anime';
+    }
+  }
+
+  async function saveAniListStatus({ meta, status, currentEntry, onSaved }) {
+    if (!window.streamHub || !window.streamHub.anilistSaveStatus) return null;
+    if (!anilistState.connected) {
+      openAniListModal();
+      showToast({
+        icon: 'AL',
+        title: 'Sign in with AniList',
+        message: 'Connect your AniList account to track Watching, Planning, and Complete titles.',
+        duration: 4500,
+      });
+      return null;
+    }
+
+    const label = ANILIST_STATUS_BY_KEY[status]?.label || status;
+
+    // Clicking the already-active status removes it from the list
+    if (currentEntry && currentEntry.status === status && currentEntry.entryId) {
+      const delRes = await window.streamHub.anilistDeleteEntry(currentEntry.entryId);
+      if (delRes && delRes.ok) {
+        if (delRes.state) anilistState = delRes.state;
+        showToast({
+          icon: '🗑️',
+          title: 'Removed from AniList',
+          message: `"${meta.title}" was removed from ${label}.`,
+          duration: 3000,
+        });
+        if (typeof onSaved === 'function') onSaved(null);
+        return null;
+      }
+      showToast({
+        icon: '⚠️',
+        title: 'AniList Error',
+        message: (delRes && delRes.error) || 'Could not remove entry.',
+        duration: 4500,
+      });
+      return currentEntry;
+    }
+
+    const res = await window.streamHub.anilistSaveStatus({
+      ...meta,
+      status,
+    });
+    if (res && res.ok) {
+      if (res.state) anilistState = res.state;
+      showToast({
+        icon: '✅',
+        title: `AniList: ${label}`,
+        message: `"${meta.title}" is now marked as ${label} on your AniList account.`,
+        duration: 3500,
+      });
+      if (typeof onSaved === 'function') onSaved(res.entry || null);
+      return res.entry || null;
+    }
+
+    showToast({
+      icon: '⚠️',
+      title: 'Could not save to AniList',
+      message: (res && res.error) || 'Please try again.',
+      duration: 5000,
+    });
+    return currentEntry || null;
+  }
+
+  function createAniListStatusSelector({ getMeta, initialEntry = null, onChanged = null }) {
+    let activeEntry = initialEntry;
+    let busy = false;
+    const group = el('div', 'anilist-status-group', { role: 'group', 'aria-label': 'AniList tracking status' });
+    const buttons = {};
+
+    const syncUi = () => {
+      ANILIST_STATUS_OPTIONS.forEach((opt) => {
+        const btn = buttons[opt.key];
+        const isActive = Boolean(activeEntry && activeEntry.status === opt.key);
+        btn.className = `anilist-status-btn ${isActive ? opt.activeClass : ''}`;
+        btn.disabled = busy;
+        btn.setAttribute('aria-pressed', String(isActive));
+        btn.title = isActive
+          ? `Marked as ${opt.label} on AniList (click to remove)`
+          : `Set as ${opt.label} on AniList`;
+      });
+    };
+
+    ANILIST_STATUS_OPTIONS.forEach((opt) => {
+      const btn = el('button', 'anilist-status-btn', { type: 'button' });
+      btn.textContent = opt.label;
+      btn.addEventListener('click', async () => {
+        if (busy) return;
+        if (!anilistState.connected) {
+          openAniListModal();
+          return;
+        }
+        busy = true;
+        syncUi();
+        try {
+          activeEntry = await saveAniListStatus({
+            meta: getMeta(),
+            status: opt.key,
+            currentEntry: activeEntry,
+            onSaved: onChanged,
+          });
+        } finally {
+          busy = false;
+          syncUi();
+        }
+      });
+      buttons[opt.key] = btn;
+      group.appendChild(btn);
+    });
+
+    syncUi();
+    return {
+      node: group,
+      setEntry(nextEntry) {
+        activeEntry = nextEntry;
+        syncUi();
+      },
+    };
+  }
+
+  function buildAniListAccountBar(route) {
+    const bar = el('div', 'mb-6 glass-card rounded-2xl p-3.5 sm:p-4 border border-sky-500/20 flex flex-wrap items-center justify-between gap-3');
+
+    if (anilistState.connected && anilistState.user) {
+      const left = el('div', 'flex items-center gap-3 min-w-0');
+      if (anilistState.user.avatar) {
+        left.appendChild(el('img', 'w-9 h-9 rounded-xl object-cover border border-sky-400/40 shrink-0', {
+          src: anilistState.user.avatar,
+          alt: anilistState.user.name,
+        }));
+      } else {
+        const fb = el('div', 'w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-xs font-black text-sky-300 shrink-0');
+        fb.textContent = 'AL';
+        left.appendChild(fb);
+      }
+
+      const info = el('div', 'min-w-0');
+      const nameRow = el('div', 'flex items-center gap-2');
+      const nameP = el('p', 'text-xs sm:text-sm font-bold text-white truncate');
+      nameP.textContent = anilistState.user.name;
+      const badge = el('span', 'px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-sky-500/20 text-sky-300 border border-sky-400/30 shrink-0');
+      badge.textContent = 'AniList Linked';
+      nameRow.append(nameP, badge);
+      const subP = el('p', 'text-[11px] text-zinc-400 truncate');
+      subP.textContent = anilistState.syncing
+        ? 'Syncing your anime lists...'
+        : 'Click any status below to view or manage your list';
+      info.append(nameRow, subP);
+      left.appendChild(info);
+
+      const right = el('div', 'flex flex-wrap items-center gap-2');
+      ANILIST_STATUS_OPTIONS.forEach((opt) => {
+        const isCurrentFilter = route.subtype === 'mylist' && route.liststatus === opt.key;
+        const count = anilistState.counts?.[opt.key] || 0;
+        const pill = el(
+          'a',
+          `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold transition border ${
+            isCurrentFilter
+              ? opt.badgeClass
+              : 'glass-pill text-zinc-300 hover:text-white border-white/10'
+          }`,
+          { href: `#/?type=anime&subtype=mylist&liststatus=${opt.key}` }
+        );
+        const dot = el('span', `w-1.5 h-1.5 rounded-full ${isCurrentFilter ? 'bg-white' : opt.dotClass}`);
+        pill.append(dot, document.createTextNode(`${opt.label} (${count})`));
+        right.appendChild(pill);
+      });
+
+      const acctBtn = el('button', 'px-3 py-1.5 rounded-xl glass-pill text-[11px] font-bold text-sky-300 hover:text-white border border-sky-400/30 transition', { type: 'button' });
+      acctBtn.textContent = 'Account';
+      acctBtn.addEventListener('click', openAniListModal);
+      right.appendChild(acctBtn);
+
+      bar.append(left, right);
+    } else {
+      const left = el('div', 'flex items-center gap-3 min-w-0');
+      const logo = el('div', 'w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-xs font-black text-sky-300 shrink-0');
+      logo.textContent = 'AL';
+      const info = el('div', 'min-w-0');
+      const t = el('p', 'text-xs sm:text-sm font-bold text-white');
+      t.textContent = 'Sync your Anime with AniList';
+      const s = el('p', 'text-[11px] text-zinc-400');
+      s.textContent = 'Sign in to mark anime movies & TV series as Watching, Planning, or Complete.';
+      info.append(t, s);
+      left.append(logo, info);
+
+      const btn = el('button', 'px-4 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold text-xs shadow-sm transition active:scale-95 shrink-0', { type: 'button' });
+      btn.textContent = 'Login with AniList';
+      btn.addEventListener('click', openAniListModal);
+
+      bar.append(left, btn);
+    }
+
+    return bar;
+  }
+
+  function createAnimeCardOptions(item, mediaType, extraOpts = {}) {
+    const title = item.title || item.name || 'Untitled';
+    const originalTitle = item.original_title || item.original_name || '';
+    const rawDate = item.release_date || item.first_air_date || '';
+    const year = rawDate ? rawDate.slice(0, 4) : '';
+    const matched = findAniListEntry({ title, originalTitle, year, mediaType });
+    const statusMeta = matched ? ANILIST_STATUS_BY_KEY[matched.status] : null;
+
+    const triggerWrap = el('div', 'mt-2 relative');
+    const triggerBtn = el(
+      'button',
+      `w-full px-2.5 py-1.5 rounded-xl text-[10px] font-extrabold uppercase tracking-wider border transition flex items-center justify-center gap-1.5 ${
+        statusMeta
+          ? statusMeta.badgeClass
+          : 'bg-zinc-900/90 hover:bg-sky-500/20 text-zinc-300 hover:text-sky-200 border-white/10 hover:border-sky-400/40'
+      }`,
+      { type: 'button' }
+    );
+
+    const refreshTrigger = (entry) => {
+      const m = entry ? ANILIST_STATUS_BY_KEY[entry.status] : null;
+      triggerBtn.className = `w-full px-2.5 py-1.5 rounded-xl text-[10px] font-extrabold uppercase tracking-wider border transition flex items-center justify-center gap-1.5 ${
+        m
+          ? m.badgeClass
+          : 'bg-zinc-900/90 hover:bg-sky-500/20 text-zinc-300 hover:text-sky-200 border-white/10 hover:border-sky-400/40'
+      }`;
+      triggerBtn.replaceChildren();
+      if (m) {
+        triggerBtn.append(el('span', 'w-1.5 h-1.5 rounded-full bg-white'), document.createTextNode(`${m.label} ▾`));
+      } else {
+        triggerBtn.textContent = '+ AniList ▾';
+      }
+    };
+
+    let currentEntry = matched;
+    refreshTrigger(currentEntry);
+
+    triggerBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (!anilistState.connected) {
+        openAniListModal();
+        return;
+      }
+
+      if (openQuickMenuEl && openQuickMenuEl.parentElement === triggerWrap) {
+        closeQuickMenu();
+        return;
+      }
+      closeQuickMenu();
+
+      const menu = el('div', 'anilist-quick-menu absolute left-0 right-0 bottom-full mb-1.5 rounded-xl p-1.5 z-40 flex flex-col gap-1');
+      ANILIST_STATUS_OPTIONS.forEach((opt) => {
+        const isCurrent = Boolean(currentEntry && currentEntry.status === opt.key);
+        const optBtn = el(
+          'button',
+          `w-full px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-left flex items-center justify-between transition ${
+            isCurrent ? opt.badgeClass : 'text-zinc-200 hover:bg-white/10'
+          }`,
+          { type: 'button' }
+        );
+        const leftPart = el('span', 'flex items-center gap-2');
+        leftPart.append(el('span', `w-2 h-2 rounded-full ${isCurrent ? 'bg-white' : opt.dotClass}`), document.createTextNode(opt.label));
+        optBtn.appendChild(leftPart);
+        if (isCurrent) {
+          const check = el('span', 'text-[10px]');
+          check.textContent = '✓';
+          optBtn.appendChild(check);
+        }
+
+        optBtn.addEventListener('click', async (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeQuickMenu();
+          triggerBtn.textContent = 'Saving...';
+          triggerBtn.disabled = true;
+          try {
+            currentEntry = await saveAniListStatus({
+              meta: {
+                tmdbId: item.id,
+                mediaType,
+                title,
+                originalTitle,
+                year,
+                anilistId: currentEntry?.anilistId || null,
+                season: 1,
+                episode: 1,
+              },
+              status: opt.key,
+              currentEntry,
+            });
+          } finally {
+            triggerBtn.disabled = false;
+            refreshTrigger(currentEntry);
+          }
+        });
+        menu.appendChild(optBtn);
+      });
+
+      triggerWrap.appendChild(menu);
+      openQuickMenuEl = menu;
+    });
+
+    triggerWrap.appendChild(triggerBtn);
+
+    return {
+      forcedType: mediaType,
+      isAnime: true,
+      statusBadge: statusMeta ? { label: statusMeta.label, className: statusMeta.badgeClass } : null,
+      footerNode: triggerWrap,
+      ...extraOpts,
+    };
+  }
+
+  function renderMyAniListSection(container, route) {
+    const activeStatus = ['CURRENT', 'PLANNING', 'COMPLETED'].includes(route.liststatus)
+      ? route.liststatus
+      : 'CURRENT';
+
+    if (!anilistState.connected) {
+      const box = el('div', 'text-center py-16 glass-card rounded-3xl border border-sky-500/20 p-8 max-w-xl mx-auto shadow-glass');
+      box.innerHTML = '<div class="w-16 h-16 rounded-2xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center mx-auto mb-4 font-display font-black text-2xl text-sky-300">AL</div>';
+      const h2 = el('h2', 'text-xl font-display font-bold text-white mb-2');
+      h2.textContent = 'Connect Your AniList Account';
+      const p = el('p', 'text-xs text-zinc-400 leading-relaxed max-w-md mx-auto mb-6');
+      p.textContent = 'Sign in with AniList to view and manage your Watching, Planning, and Complete anime movies and TV series directly in StreamHUB.';
+      const btn = el('button', 'px-6 py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold text-xs uppercase tracking-wider shadow-lg transition', { type: 'button' });
+      btn.textContent = 'Login with AniList';
+      btn.addEventListener('click', openAniListModal);
+      box.append(h2, p, btn);
+      container.appendChild(box);
+      return;
+    }
+
+    const activeMeta = ANILIST_STATUS_BY_KEY[activeStatus];
+    const items = (anilistState.entries || []).filter((e) => e.status === activeStatus);
+
+    const header = el('div', 'mb-5 flex flex-wrap items-center justify-between gap-3');
+    header.appendChild(
+      createSectionHeading(
+        `My AniList — ${activeMeta.label}`,
+        `${items.length} anime ${items.length === 1 ? 'title' : 'titles'} synced from ${anilistState.user?.name || 'your account'}.`
+      )
+    );
+    container.appendChild(header);
+
+    if (items.length === 0) {
+      const empty = el('div', 'text-center py-14 glass-card rounded-2xl border border-white/10 p-6');
+      const p = el('p', 'text-zinc-200 font-bold text-sm mb-1');
+      p.textContent = `No anime in ${activeMeta.label} yet`;
+      const p2 = el('p', 'text-zinc-400 text-xs max-w-sm mx-auto mb-5');
+      p2.textContent = 'Browse Anime Hub and pick Watching, Planning, or Complete on any movie or TV series.';
+      const back = el('a', 'inline-block px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition', { href: '#/?type=anime' });
+      back.textContent = 'Browse Anime Hub';
+      empty.append(p, p2, back);
+      container.appendChild(empty);
+      return;
+    }
+
+    const grid = el('div', 'media-grid');
+    items.forEach((entry) => {
+      const isMovie = entry.format === 'MOVIE';
+      const subtitle = isMovie
+        ? `${entry.year ? `${entry.year} • ` : ''}Anime Movie`
+        : `${entry.progress ? `EP ${entry.progress}${entry.episodes ? ` / ${entry.episodes}` : ''}` : (entry.episodes ? `${entry.episodes} eps` : 'Anime Series')}`;
+
+      const selector = createAniListStatusSelector({
+        initialEntry: entry,
+        getMeta: () => ({
+          anilistId: entry.anilistId,
+          mediaType: isMovie ? 'movie' : 'tv',
+          title: entry.title,
+          originalTitle: entry.titleRomaji,
+          year: entry.year,
+          totalEpisodes: entry.episodes,
+        }),
+        onChanged: () => {
+          if (parseRoute().subtype === 'mylist') {
+            handleRouteChange();
+          }
+        },
+      });
+      selector.node.className = 'anilist-status-group w-full justify-between mt-2';
+      selector.node.querySelectorAll('button').forEach((b) => {
+        b.style.padding = '0.32rem 0.35rem';
+        b.style.fontSize = '0.62rem';
+        b.style.flex = '1';
+      });
+
+      const fakeItem = {
+        id: entry.anilistId,
+        title: entry.title,
+        media_type: isMovie ? 'movie' : 'tv',
+        vote_average: entry.averageScore,
+        is_anime: true,
+      };
+
+      grid.appendChild(
+        createMediaCard(fakeItem, {
+          forcedType: isMovie ? 'movie' : 'tv',
+          isAnime: true,
+          posterUrl: entry.coverImage,
+          subtitleOverride: subtitle,
+          statusBadge: { label: activeMeta.label, className: activeMeta.badgeClass },
+          footerNode: selector.node,
+          onClick: async () => {
+            showToast({
+              icon: '🔎',
+              title: 'Opening in StreamHUB...',
+              message: `Finding "${entry.title}" stream.`,
+              duration: 2500,
+            });
+            try {
+              const r = await fetch(
+                `/api/resolve-tmdb?title=${encodeURIComponent(entry.title)}&romaji=${encodeURIComponent(entry.titleRomaji || '')}&year=${encodeURIComponent(entry.year || '')}&format=${encodeURIComponent(entry.format || 'TV')}`
+              );
+              if (!r.ok) throw new Error('Not found');
+              const resolved = await r.json();
+              if (resolved && resolved.found && resolved.id) {
+                const epQuery = !isMovie && entry.progress > 0 ? `?season=1&episode=${Math.min(entry.progress, entry.episodes || entry.progress)}` : '';
+                window.location.hash = `#/watch/${encodeURIComponent(resolved.media_type)}/${encodeURIComponent(resolved.id)}${epQuery}`;
+                return;
+              }
+            } catch {
+              // Fallback to anime search
+            }
+            window.location.hash = `#/?type=anime&q=${encodeURIComponent(entry.title)}`;
+          },
+        })
+      );
+    });
+    container.appendChild(grid);
+  }
+
   // --- Anime Audio Preference (SUB / DUB) ---
   function getAnimeAudio() {
     try {
@@ -304,13 +895,25 @@
       return { name: 'watchlist' };
     }
 
+    if (path === '/calendar' || path === '/calendar/') {
+      const filter = (params.get('filter') || 'all').toLowerCase();
+      return {
+        name: 'calendar',
+        filter: ['all', 'tv', 'movie'].includes(filter) ? filter : 'all',
+        mine: params.get('mine') === '1',
+        day: (params.get('day') || 'all').trim(),
+      };
+    }
+
     const subtype = (params.get('subtype') || 'all').toLowerCase();
+    const liststatusRaw = (params.get('liststatus') || 'CURRENT').toUpperCase();
     return {
       name: 'home',
       query: (params.get('q') || '').trim(),
       genre: (params.get('genre') || '').toLowerCase(),
       type: (params.get('type') || 'all').toLowerCase(),
-      subtype: ['all', 'tv', 'movie'].includes(subtype) ? subtype : 'all',
+      subtype: ['all', 'tv', 'movie', 'mylist'].includes(subtype) ? subtype : 'all',
+      liststatus: ['CURRENT', 'PLANNING', 'COMPLETED'].includes(liststatusRaw) ? liststatusRaw : 'CURRENT',
     };
   }
 
@@ -320,22 +923,29 @@
     }
 
     document.querySelectorAll('.nav-type-link').forEach((link) => {
-      const isAnimeLink = link.dataset.nav === 'anime';
-      const isActive =
-        route.name === 'home' &&
-        !route.query &&
-        (route.type === 'all'
-          ? !route.genre && link.dataset.nav === 'all'
-          : link.dataset.nav === route.type);
+      const navKey = link.dataset.nav;
+      const isAnimeLink = navKey === 'anime';
+      const isCalendarLink = navKey === 'calendar';
+      const isActive = isCalendarLink
+        ? route.name === 'calendar'
+        : route.name === 'home' &&
+          !route.query &&
+          (route.type === 'all'
+            ? !route.genre && navKey === 'all'
+            : navKey === route.type);
 
-      link.classList.toggle('bg-rose-500/15', isActive && !isAnimeLink);
-      link.classList.toggle('border-rose-400/30', isActive && !isAnimeLink);
+      link.classList.toggle('bg-rose-500/15', isActive && !isAnimeLink && !isCalendarLink);
+      link.classList.toggle('border-rose-400/30', isActive && !isAnimeLink && !isCalendarLink);
       link.classList.toggle('bg-violet-500/20', isActive && isAnimeLink);
       link.classList.toggle('border-violet-400/40', isActive && isAnimeLink);
+      link.classList.toggle('bg-sky-500/20', isActive && isCalendarLink);
+      link.classList.toggle('border-sky-400/40', isActive && isCalendarLink);
       link.classList.toggle('text-violet-100', isActive && isAnimeLink);
-      link.classList.toggle('text-white', isActive && !isAnimeLink);
+      link.classList.toggle('text-sky-100', isActive && isCalendarLink);
+      link.classList.toggle('text-white', isActive && !isAnimeLink && !isCalendarLink);
       link.classList.toggle('text-violet-300', !isActive && isAnimeLink);
-      link.classList.toggle('text-zinc-300', !isActive && !isAnimeLink);
+      link.classList.toggle('text-sky-300', !isActive && isCalendarLink);
+      link.classList.toggle('text-zinc-300', !isActive && !isAnimeLink && !isCalendarLink);
       if (isActive) {
         link.setAttribute('aria-current', 'page');
       } else {
@@ -343,7 +953,11 @@
       }
     });
 
-    const currentType = route.name === 'home' ? route.type : lastCatalogType || 'all';
+    const currentType = route.name === 'calendar'
+      ? 'anime'
+      : route.name === 'home'
+        ? route.type
+        : lastCatalogType || 'all';
     renderGenreBar(currentType, route.name === 'home' ? route.genre : '');
 
     if (searchInput && route.name === 'home') {
@@ -378,7 +992,14 @@
         container.appendChild(header);
 
         const grid = el('div', 'media-grid');
-        results.forEach((item) => grid.appendChild(createMediaCard(item, { isAnime: Boolean(item.is_anime) })));
+        results.forEach((item) => {
+          if (item.is_anime) {
+            const mt = item.media_type === 'movie' ? 'movie' : 'tv';
+            grid.appendChild(createMediaCard(item, createAnimeCardOptions(item, mt)));
+          } else {
+            grid.appendChild(createMediaCard(item, { isAnime: false }));
+          }
+        });
         container.appendChild(grid);
       } else {
         container.appendChild(header);
@@ -398,43 +1019,66 @@
       return;
     }
 
-    // Dedicated Anime Sub-navigation bar (All / Anime Series / Anime Movies)
+    // Dedicated Anime Sub-navigation bar (All / Anime Series / Anime Movies / My AniList)
     if (isAnimeTab) {
-      const animeHeaderBar = el('div', 'mb-6 flex flex-wrap items-center justify-between gap-3');
+      const animeHeaderBar = el('div', 'mb-4 flex flex-wrap items-center justify-between gap-3');
       const titleWrap = el('div', 'flex items-center gap-2.5');
       const accentBar = el('span', 'w-1.5 h-7 bg-violet-500 rounded-full');
       const h1 = el('h1', 'text-2xl sm:text-3xl font-display font-black text-white tracking-tight');
-      h1.textContent = data.mode === 'anime-genre'
-        ? `${formatGenreLabel(data.selectedGenre)} Anime`
-        : 'Anime Hub';
+      h1.textContent = route.subtype === 'mylist'
+        ? 'My AniList'
+        : data.mode === 'anime-genre'
+          ? `${formatGenreLabel(data.selectedGenre)} Anime`
+          : 'Anime Hub';
       const subBadge = el('span', 'px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-violet-500/20 text-violet-300 border border-violet-400/35');
       subBadge.textContent = 'SUB & DUB';
       titleWrap.append(accentBar, h1, subBadge);
 
-      const filterPills = el('div', 'flex items-center gap-1.5 bg-zinc-900/80 p-1 rounded-xl border border-white/10');
+      const filterPills = el('div', 'flex items-center gap-1.5 bg-zinc-900/80 p-1 rounded-xl border border-white/10 overflow-x-auto no-scrollbar');
       const genreSuffix = route.genre ? `&genre=${encodeURIComponent(route.genre)}` : '';
       const tabs = [
         ['all', 'All Anime'],
         ['tv', 'Anime Series'],
         ['movie', 'Anime Movies'],
+        ['mylist', 'My AniList'],
       ];
       tabs.forEach(([key, label]) => {
         const active = (route.subtype || 'all') === key;
+        const href = key === 'mylist'
+          ? `#/?type=anime&subtype=mylist&liststatus=${encodeURIComponent(route.liststatus || 'CURRENT')}`
+          : `#/?type=anime${key !== 'all' ? `&subtype=${key}` : ''}${genreSuffix}`;
         const a = el(
           'a',
           `px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
             active
-              ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-sm'
+              ? key === 'mylist'
+                ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-sm'
+                : 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-sm'
               : 'text-zinc-400 hover:text-white hover:bg-white/5'
           }`,
-          { href: `#/?type=anime${key !== 'all' ? `&subtype=${key}` : ''}${genreSuffix}` }
+          { href }
         );
         a.textContent = label;
         filterPills.appendChild(a);
       });
 
+      const calLink = el(
+        'a',
+        'px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap text-sky-300 hover:text-white hover:bg-sky-500/20',
+        { href: '#/calendar' }
+      );
+      calLink.textContent = 'Calendar';
+      filterPills.appendChild(calLink);
+
       animeHeaderBar.append(titleWrap, filterPills);
       container.appendChild(animeHeaderBar);
+      container.appendChild(buildAniListAccountBar(route));
+
+      if (route.subtype === 'mylist') {
+        renderMyAniListSection(container, route);
+        mainEl.replaceChildren(container);
+        return;
+      }
     }
 
     // Continue Watching (filtered strictly to match active tab!)
@@ -471,7 +1115,7 @@
         const sec = el('section', 'mb-10 sm:mb-12');
         sec.appendChild(createSectionHeading('Popular anime series', 'Trending Japanese series with SUB & DUB support.'));
         showsGrid = el('div', 'media-grid');
-        data.popularAnimeShows.forEach((s) => appendUniqueCard(showsGrid, seenShowIds, s, { forcedType: 'tv', isAnime: true }));
+        data.popularAnimeShows.forEach((s) => appendUniqueCard(showsGrid, seenShowIds, s, createAnimeCardOptions(s, 'tv')));
         sec.appendChild(showsGrid);
         container.appendChild(sec);
       }
@@ -480,7 +1124,7 @@
         const sec = el('section', 'mb-10 sm:mb-12');
         sec.appendChild(createSectionHeading('Top-rated anime', 'Critically acclaimed fan favorites.'));
         const topGrid = el('div', 'media-grid');
-        data.topAnimeShows.forEach((s) => topGrid.appendChild(createMediaCard(s, { forcedType: 'tv', isAnime: true })));
+        data.topAnimeShows.forEach((s) => topGrid.appendChild(createMediaCard(s, createAnimeCardOptions(s, 'tv'))));
         sec.appendChild(topGrid);
         container.appendChild(sec);
       }
@@ -489,7 +1133,7 @@
         const sec = el('section', 'mb-10 sm:mb-12');
         sec.appendChild(createSectionHeading('Anime movies', 'Feature-length anime films ready to stream.'));
         moviesGrid = el('div', 'media-grid');
-        data.popularAnimeMovies.forEach((m) => appendUniqueCard(moviesGrid, seenMovieIds, m, { forcedType: 'movie', isAnime: true }));
+        data.popularAnimeMovies.forEach((m) => appendUniqueCard(moviesGrid, seenMovieIds, m, createAnimeCardOptions(m, 'movie')));
         sec.appendChild(moviesGrid);
         container.appendChild(sec);
       }
@@ -498,7 +1142,7 @@
         const sec = el('section', 'mb-10 sm:mb-12');
         sec.appendChild(createSectionHeading('Anime Series'));
         showsGrid = el('div', 'media-grid');
-        data.animeShows.forEach((s) => appendUniqueCard(showsGrid, seenShowIds, s, { forcedType: 'tv', isAnime: true, badgeLabel: formatGenreLabel(data.selectedGenre) }));
+        data.animeShows.forEach((s) => appendUniqueCard(showsGrid, seenShowIds, s, createAnimeCardOptions(s, 'tv', { badgeLabel: formatGenreLabel(data.selectedGenre) })));
         sec.appendChild(showsGrid);
         container.appendChild(sec);
       }
@@ -506,7 +1150,7 @@
         const sec = el('section', 'mb-10 sm:mb-12');
         sec.appendChild(createSectionHeading('Anime Movies'));
         moviesGrid = el('div', 'media-grid');
-        data.animeMovies.forEach((m) => appendUniqueCard(moviesGrid, seenMovieIds, m, { forcedType: 'movie', isAnime: true, badgeLabel: formatGenreLabel(data.selectedGenre) }));
+        data.animeMovies.forEach((m) => appendUniqueCard(moviesGrid, seenMovieIds, m, createAnimeCardOptions(m, 'movie', { badgeLabel: formatGenreLabel(data.selectedGenre) })));
         sec.appendChild(moviesGrid);
         container.appendChild(sec);
       }
@@ -609,10 +1253,10 @@
         } else {
           const badge = nextData.mode === 'genre' || nextData.mode === 'anime-genre' ? formatGenreLabel(nextData.selectedGenre) : null;
           if (moviesGrid) {
-            nextMovies.forEach((m) => appendUniqueCard(moviesGrid, seenMovieIds, m, { forcedType: 'movie', isAnime: isAnimeTab, badgeLabel: badge }));
+            nextMovies.forEach((m) => appendUniqueCard(moviesGrid, seenMovieIds, m, isAnimeTab ? createAnimeCardOptions(m, 'movie', { badgeLabel: badge }) : { forcedType: 'movie', isAnime: false, badgeLabel: badge }));
           }
           if (showsGrid) {
-            nextShows.forEach((s) => appendUniqueCard(showsGrid, seenShowIds, s, { forcedType: 'tv', isAnime: isAnimeTab, badgeLabel: badge }));
+            nextShows.forEach((s) => appendUniqueCard(showsGrid, seenShowIds, s, isAnimeTab ? createAnimeCardOptions(s, 'tv', { badgeLabel: badge }) : { forcedType: 'tv', isAnime: false, badgeLabel: badge }));
           }
         }
       } catch (err) {
@@ -841,7 +1485,39 @@
       updateWatchlistCounter();
     });
     syncWatchlistBtn();
-    titleRow.append(titleBlock, watchlistBtn);
+    const actionsRow = el('div', 'flex flex-wrap items-center gap-2.5 self-start md:self-auto');
+    if (isAnime) {
+      const matchedEntry = findAniListEntry({
+        anilistId: data.animeMeta?.anilistId || null,
+        title: titleText,
+        originalTitle: details.original_title || details.original_name || '',
+        year: (details.release_date || details.first_air_date || '').slice(0, 4),
+        mediaType: data.mediaType,
+      });
+
+      const anilistWrap = el('div', 'flex items-center gap-2 flex-wrap');
+      const alTag = el('span', 'text-[10px] font-black uppercase tracking-wider text-sky-300');
+      alTag.textContent = anilistState.connected ? 'AniList:' : 'AniList';
+      const selector = createAniListStatusSelector({
+        initialEntry: matchedEntry,
+        getMeta: () => ({
+          tmdbId: Number(route.tmdbId),
+          mediaType: data.mediaType,
+          title: titleText,
+          originalTitle: details.original_title || details.original_name || '',
+          year: (details.release_date || details.first_air_date || '').slice(0, 4),
+          anilistId: data.animeMeta?.anilistId || matchedEntry?.anilistId || null,
+          season: data.season,
+          episode: data.episode,
+          progress: data.mediaType === 'tv' ? (data.animeMeta?.episodeNumber || data.episode) : 1,
+          totalEpisodes: data.mediaType === 'movie' ? 1 : (matchedEntry?.episodes || null),
+        }),
+      });
+      anilistWrap.append(alTag, selector.node);
+      actionsRow.appendChild(anilistWrap);
+    }
+    actionsRow.appendChild(watchlistBtn);
+    titleRow.append(titleBlock, actionsRow);
     wrapper.appendChild(titleRow);
 
     // Metadata Badges
@@ -1393,6 +2069,489 @@
     mainEl.replaceChildren(wrapper);
   }
 
+  // --- Anime Release Calendar View ---
+  function formatCalendarCountdown(airingAtSec) {
+    const diffSec = Math.floor(airingAtSec - Date.now() / 1000);
+    if (diffSec <= 0) {
+      const agoMin = Math.max(1, Math.floor(Math.abs(diffSec) / 60));
+      if (agoMin < 60) return `Aired ${agoMin}m ago`;
+      const agoHr = Math.floor(agoMin / 60);
+      return `Aired ${agoHr}h ago`;
+    }
+    const days = Math.floor(diffSec / 86400);
+    const hrs = Math.floor((diffSec % 86400) / 3600);
+    const mins = Math.floor((diffSec % 3600) / 60);
+    if (days > 0) return `in ${days}d ${hrs}h`;
+    if (hrs > 0) return `in ${hrs}h ${mins}m`;
+    return `in ${Math.max(1, mins)}m`;
+  }
+
+  function formatCalendarDateKey(dateObj) {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function formatCalendarDayLabel(dayKey) {
+    const now = new Date();
+    const todayKey = formatCalendarDateKey(now);
+    const tomorrow = new Date(now);
+    tomorrow.setDate(now.getDate() + 1);
+    const tomorrowKey = formatCalendarDateKey(tomorrow);
+    if (dayKey === todayKey) return 'Today';
+    if (dayKey === tomorrowKey) return 'Tomorrow';
+    const [y, m, d] = dayKey.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    return dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  }
+
+  function formatStartDate(startDate, season, seasonYear) {
+    if (startDate && startDate.year) {
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      if (startDate.month && startDate.day) {
+        return `${months[startDate.month - 1]} ${startDate.day}, ${startDate.year}`;
+      }
+      if (startDate.month) {
+        return `${months[startDate.month - 1]} ${startDate.year}`;
+      }
+      if (season) {
+        const s = season.charAt(0) + season.slice(1).toLowerCase();
+        return `${s} ${startDate.year}`;
+      }
+      return String(startDate.year);
+    }
+    if (season && seasonYear) {
+      const s = season.charAt(0) + season.slice(1).toLowerCase();
+      return `${s} ${seasonYear}`;
+    }
+    return 'Date TBA';
+  }
+
+  function buildCalendarCard(media, { badgeOverride = null, subtitleOverride = null, episodeHint = null } = {}) {
+    const isMovie = media.format === 'MOVIE';
+    const mediaType = isMovie ? 'movie' : 'tv';
+    const matched = findAniListEntry({
+      anilistId: media.anilistId,
+      title: media.title,
+      originalTitle: media.titleRomaji,
+      year: media.startDate?.year || media.seasonYear,
+      mediaType,
+    });
+
+    const opts = createAnimeCardOptions(
+      {
+        id: media.anilistId,
+        title: media.title,
+        original_title: media.titleRomaji,
+        release_date: media.startDate?.year ? `${media.startDate.year}-01-01` : '',
+        vote_average: media.averageScore,
+        media_type: mediaType,
+        is_anime: true,
+      },
+      mediaType,
+      {
+        posterUrl: media.coverImage,
+        badgeLabel: badgeOverride || (isMovie ? 'Movie' : 'TV Series'),
+        subtitleOverride,
+        onClick: async () => {
+          showToast({
+            icon: '🔎',
+            title: 'Opening in StreamHUB...',
+            message: `Checking "${media.title}" availability.`,
+            duration: 2500,
+          });
+          try {
+            const r = await fetch(
+              `/api/resolve-tmdb?title=${encodeURIComponent(media.title)}&romaji=${encodeURIComponent(media.titleRomaji || '')}&year=${encodeURIComponent(media.startDate?.year || media.seasonYear || '')}&format=${encodeURIComponent(media.format || 'TV')}`
+            );
+            if (r.ok) {
+              const resolved = await r.json();
+              if (resolved && resolved.found && resolved.id) {
+                const epQuery = !isMovie && episodeHint ? `?season=1&episode=${Math.max(1, episodeHint)}` : '';
+                window.location.hash = `#/watch/${encodeURIComponent(resolved.media_type)}/${encodeURIComponent(resolved.id)}${epQuery}`;
+                return;
+              }
+            }
+          } catch {
+            // Fallback below
+          }
+          if (media.siteUrl && window.streamHub && window.streamHub.openExternal) {
+            showToast({
+              icon: '📅',
+              title: 'Not yet streamable',
+              message: `"${media.title}" isn't released on TMDB yet — opening its AniList page.`,
+              duration: 4000,
+            });
+            window.streamHub.openExternal(media.siteUrl);
+          } else {
+            window.location.hash = `#/?type=anime&q=${encodeURIComponent(media.title)}`;
+          }
+        },
+      }
+    );
+
+    // Override the quick-save footer to use the exact AniList ID directly (even faster & 100% accurate!)
+    if (opts.footerNode) {
+      const btn = opts.footerNode.querySelector('button');
+      if (btn) {
+        let currentEntry = matched;
+        const wrap = opts.footerNode;
+        const cloneBtn = btn.cloneNode(true);
+        btn.replaceWith(cloneBtn);
+
+        const refreshBtn = (entry) => {
+          const m = entry ? ANILIST_STATUS_BY_KEY[entry.status] : null;
+          cloneBtn.className = `w-full px-2.5 py-1.5 rounded-xl text-[10px] font-extrabold uppercase tracking-wider border transition flex items-center justify-center gap-1.5 ${
+            m
+              ? m.badgeClass
+              : 'bg-zinc-900/90 hover:bg-sky-500/20 text-zinc-300 hover:text-sky-200 border-white/10 hover:border-sky-400/40'
+          }`;
+          cloneBtn.replaceChildren();
+          if (m) {
+            cloneBtn.append(el('span', 'w-1.5 h-1.5 rounded-full bg-white'), document.createTextNode(`${m.label} ▾`));
+          } else {
+            cloneBtn.textContent = '+ AniList ▾';
+          }
+        };
+        refreshBtn(currentEntry);
+
+        cloneBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!anilistState.connected) {
+            openAniListModal();
+            return;
+          }
+          if (openQuickMenuEl && openQuickMenuEl.parentElement === wrap) {
+            closeQuickMenu();
+            return;
+          }
+          closeQuickMenu();
+          const menu = el('div', 'anilist-quick-menu absolute left-0 right-0 bottom-full mb-1.5 rounded-xl p-1.5 z-40 flex flex-col gap-1');
+          ANILIST_STATUS_OPTIONS.forEach((opt) => {
+            const isCurrent = Boolean(currentEntry && currentEntry.status === opt.key);
+            const optBtn = el(
+              'button',
+              `w-full px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-left flex items-center justify-between transition ${
+                isCurrent ? opt.badgeClass : 'text-zinc-200 hover:bg-white/10'
+              }`,
+              { type: 'button' }
+            );
+            const leftPart = el('span', 'flex items-center gap-2');
+            leftPart.append(el('span', `w-2 h-2 rounded-full ${isCurrent ? 'bg-white' : opt.dotClass}`), document.createTextNode(opt.label));
+            optBtn.appendChild(leftPart);
+            if (isCurrent) {
+              const check = el('span', 'text-[10px]');
+              check.textContent = '✓';
+              optBtn.appendChild(check);
+            }
+            optBtn.addEventListener('click', async (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              closeQuickMenu();
+              cloneBtn.textContent = 'Saving...';
+              cloneBtn.disabled = true;
+              try {
+                currentEntry = await saveAniListStatus({
+                  meta: {
+                    anilistId: media.anilistId,
+                    mediaType,
+                    title: media.title,
+                    originalTitle: media.titleRomaji,
+                    year: media.startDate?.year || media.seasonYear,
+                    totalEpisodes: media.episodes || (isMovie ? 1 : null),
+                  },
+                  status: opt.key,
+                  currentEntry,
+                });
+              } finally {
+                cloneBtn.disabled = false;
+                refreshBtn(currentEntry);
+              }
+            });
+            menu.appendChild(optBtn);
+          });
+          wrap.appendChild(menu);
+          openQuickMenuEl = menu;
+        });
+      }
+    }
+
+    return createMediaCard(
+      {
+        id: media.anilistId,
+        title: media.title,
+        media_type: mediaType,
+        vote_average: media.averageScore,
+        is_anime: true,
+      },
+      opts
+    );
+  }
+
+  async function renderCalendarView(route, reqId, forceRefresh = false) {
+    mainEl.replaceChildren(createLoadingState('Loading anime release calendar...'));
+
+    const res = await fetch(`/api/anime/calendar${forceRefresh ? '?refresh=1' : ''}`);
+    if (!res.ok) throw new Error('Could not load release calendar');
+    const data = await res.json();
+    if (reqId !== routeRequestId) return;
+
+    const activeFilter = route.filter || 'all';
+    const onlyMine = Boolean(route.mine && anilistState.connected);
+    const activeDay = route.day || 'all';
+
+    const trackedIds = new Set(
+      (anilistState.entries || []).map((e) => Number(e.anilistId))
+    );
+    const passesMine = (media) => !onlyMine || trackedIds.has(Number(media.anilistId));
+
+    const container = el('div', 'animate-fade-in');
+
+    // Header Row
+    const headerBar = el('div', 'mb-5 flex flex-wrap items-center justify-between gap-3');
+    const titleWrap = el('div', 'flex items-center gap-2.5 flex-wrap');
+    titleWrap.append(el('span', 'w-1.5 h-7 bg-sky-500 rounded-full'));
+    const h1 = el('h1', 'text-2xl sm:text-3xl font-display font-black text-white tracking-tight');
+    h1.textContent = 'Release Calendar';
+    const sourceBadge = el('span', 'px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-sky-500/20 text-sky-300 border border-sky-400/35');
+    sourceBadge.textContent = 'Powered by AniList';
+    titleWrap.append(h1, sourceBadge);
+
+    // Filter Pills: All | TV Series | Movies | My AniList Only | Refresh
+    const controls = el('div', 'flex flex-wrap items-center gap-2');
+    const filterPills = el('div', 'flex items-center gap-1 bg-zinc-900/80 p-1 rounded-xl border border-white/10');
+    const buildCalHref = ({ filter = activeFilter, mine = onlyMine, day = activeDay }) => {
+      const qs = [];
+      if (filter && filter !== 'all') qs.push(`filter=${encodeURIComponent(filter)}`);
+      if (mine) qs.push('mine=1');
+      if (day && day !== 'all') qs.push(`day=${encodeURIComponent(day)}`);
+      return `#/calendar${qs.length ? `?${qs.join('&')}` : ''}`;
+    };
+
+    [
+      ['all', 'All'],
+      ['tv', 'TV Series'],
+      ['movie', 'Movies'],
+    ].forEach(([key, label]) => {
+      const active = activeFilter === key;
+      const a = el(
+        'a',
+        `px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
+          active
+            ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-sm'
+            : 'text-zinc-400 hover:text-white hover:bg-white/5'
+        }`,
+        { href: buildCalHref({ filter: key }) }
+      );
+      a.textContent = label;
+      filterPills.appendChild(a);
+    });
+    controls.appendChild(filterPills);
+
+    if (anilistState.connected) {
+      const mineToggle = el(
+        'a',
+        `px-3 py-2 rounded-xl text-xs font-bold border transition whitespace-nowrap ${
+          onlyMine
+            ? 'bg-violet-500/25 border-violet-400/60 text-violet-100'
+            : 'glass-pill border-white/10 text-zinc-300 hover:text-white'
+        }`,
+        { href: buildCalHref({ mine: !onlyMine }) }
+      );
+      mineToggle.textContent = onlyMine ? '✓ My AniList Only' : 'My AniList Only';
+      controls.appendChild(mineToggle);
+    }
+
+    const refreshBtn = el('button', 'px-3 py-2 rounded-xl glass-pill text-xs font-bold text-zinc-300 hover:text-white border border-white/10 transition', { type: 'button', title: 'Refresh release schedule' });
+    refreshBtn.textContent = '↻ Refresh';
+    refreshBtn.addEventListener('click', () => {
+      renderCalendarView(route, ++routeRequestId, true);
+    });
+    controls.appendChild(refreshBtn);
+
+    headerBar.append(titleWrap, controls);
+    container.appendChild(headerBar);
+
+    // Compact AniList banner so users know they can track upcoming titles
+    container.appendChild(buildAniListAccountBar({ subtype: 'calendar', liststatus: 'PLANNING' }));
+
+    const wantTv = activeFilter === 'all' || activeFilter === 'tv';
+    const wantMovies = activeFilter === 'all' || activeFilter === 'movie';
+
+    let renderedAnything = false;
+
+    // 1. This Week's Airing Episodes (TV Series)
+    if (wantTv) {
+      const weekEntries = (data.airingWeek || []).filter((entry) => passesMine(entry.media));
+      const dayGroups = new Map();
+      weekEntries.forEach((entry) => {
+        const dt = new Date(entry.airingAt * 1000);
+        const dayKey = formatCalendarDateKey(dt);
+        if (!dayGroups.has(dayKey)) dayGroups.set(dayKey, []);
+        dayGroups.get(dayKey).push(entry);
+      });
+
+      const dayKeys = Array.from(dayGroups.keys()).sort();
+
+      const airingSec = el('section', 'mb-10 sm:mb-12');
+      airingSec.appendChild(
+        createSectionHeading(
+          'Airing This Week (TV Series)',
+          'Live episode release schedule shown in your local timezone.'
+        )
+      );
+
+      if (dayKeys.length > 0) {
+        renderedAnything = true;
+        const dayBar = el('div', 'flex items-center gap-2 mb-5 overflow-x-auto no-scrollbar pb-1');
+        const allDayPill = el(
+          'a',
+          `px-3.5 py-1.5 rounded-full text-xs font-bold border transition whitespace-nowrap shrink-0 ${
+            activeDay === 'all'
+              ? 'bg-sky-500/25 border-sky-400/60 text-white'
+              : 'glass-pill border-white/10 text-zinc-300 hover:text-white'
+          }`,
+          { href: buildCalHref({ day: 'all' }) }
+        );
+        allDayPill.textContent = `All 7 Days (${weekEntries.length})`;
+        dayBar.appendChild(allDayPill);
+
+        dayKeys.forEach((dk) => {
+          const count = dayGroups.get(dk).length;
+          const isDayActive = activeDay === dk;
+          const pill = el(
+            'a',
+            `px-3.5 py-1.5 rounded-full text-xs font-bold border transition whitespace-nowrap shrink-0 ${
+              isDayActive
+                ? 'bg-sky-500/25 border-sky-400/60 text-white'
+                : 'glass-pill border-white/10 text-zinc-300 hover:text-white'
+            }`,
+            { href: buildCalHref({ day: dk }) }
+          );
+          pill.textContent = `${formatCalendarDayLabel(dk)} (${count})`;
+          dayBar.appendChild(pill);
+        });
+        airingSec.appendChild(dayBar);
+
+        const keysToShow = activeDay !== 'all' && dayGroups.has(activeDay) ? [activeDay] : dayKeys;
+        keysToShow.forEach((dk) => {
+          const groupItems = dayGroups.get(dk) || [];
+          const dayWrap = el('div', 'mb-8');
+          const dayHeading = el('h3', 'text-sm sm:text-base font-display font-bold text-sky-300 mb-3 flex items-center gap-2');
+          dayHeading.append(el('span', 'w-2 h-2 rounded-full bg-sky-400'), document.createTextNode(`${formatCalendarDayLabel(dk)} · ${groupItems.length} episode${groupItems.length === 1 ? '' : 's'}`));
+          dayWrap.appendChild(dayHeading);
+
+          const grid = el('div', 'media-grid');
+          groupItems.forEach((s) => {
+            const dt = new Date(s.airingAt * 1000);
+            const timeStr = dt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+            const countdown = formatCalendarCountdown(s.airingAt);
+            const epText = `EP ${s.episode}`;
+            grid.appendChild(
+              buildCalendarCard(s.media, {
+                badgeOverride: epText,
+                subtitleOverride: `${timeStr} • ${countdown}`,
+                episodeHint: s.episode,
+              })
+            );
+          });
+          dayWrap.appendChild(grid);
+          airingSec.appendChild(dayWrap);
+        });
+      } else {
+        const emptyMsg = el('div', 'glass-card rounded-2xl p-6 border border-white/10 text-xs text-zinc-400');
+        emptyMsg.textContent = onlyMine
+          ? 'None of your tracked AniList shows have new episodes airing in the next 7 days.'
+          : 'No airing episodes found for this window.';
+        airingSec.appendChild(emptyMsg);
+      }
+
+      container.appendChild(airingSec);
+    }
+
+    // 2. Upcoming Anime Movies
+    if (wantMovies) {
+      const movies = (data.upcomingMovies || []).filter(passesMine);
+      const movieSec = el('section', 'mb-10 sm:mb-12');
+      movieSec.appendChild(
+        createSectionHeading(
+          'Upcoming Anime Movies',
+          'Most anticipated anime films coming soon — mark them as Planning to save them to AniList.'
+        )
+      );
+
+      if (movies.length > 0) {
+        renderedAnything = true;
+        const grid = el('div', 'media-grid');
+        movies.forEach((m) => {
+          const releaseLabel = formatStartDate(m.startDate, m.season, m.seasonYear);
+          grid.appendChild(
+            buildCalendarCard(m, {
+              badgeOverride: 'Movie',
+              subtitleOverride: `Release: ${releaseLabel}`,
+            })
+          );
+        });
+        movieSec.appendChild(grid);
+      } else {
+        const emptyMsg = el('div', 'glass-card rounded-2xl p-6 border border-white/10 text-xs text-zinc-400');
+        emptyMsg.textContent = onlyMine
+          ? 'None of your tracked AniList movies are currently unreleased.'
+          : 'No upcoming anime movies found right now.';
+        movieSec.appendChild(emptyMsg);
+      }
+
+      container.appendChild(movieSec);
+    }
+
+    // 3. Upcoming Anime TV Series (Next Seasons / Coming Soon)
+    if (wantTv) {
+      const upcomingTv = (data.upcomingTv || []).filter(passesMine);
+      const upSec = el('section', 'mb-10 sm:mb-12');
+      upSec.appendChild(
+        createSectionHeading(
+          'Upcoming Anime TV Series',
+          'Announced upcoming seasons and new anime series.'
+        )
+      );
+
+      if (upcomingTv.length > 0) {
+        renderedAnything = true;
+        const grid = el('div', 'media-grid');
+        upcomingTv.forEach((tv) => {
+          const releaseLabel = formatStartDate(tv.startDate, tv.season, tv.seasonYear);
+          grid.appendChild(
+            buildCalendarCard(tv, {
+              badgeOverride: tv.format === 'ONA' ? 'ONA' : 'TV Series',
+              subtitleOverride: `Starts: ${releaseLabel}`,
+            })
+          );
+        });
+        upSec.appendChild(grid);
+      } else {
+        const emptyMsg = el('div', 'glass-card rounded-2xl p-6 border border-white/10 text-xs text-zinc-400');
+        emptyMsg.textContent = onlyMine
+          ? 'None of your tracked AniList series are waiting to premiere.'
+          : 'No upcoming anime TV series found right now.';
+        upSec.appendChild(emptyMsg);
+      }
+
+      container.appendChild(upSec);
+    }
+
+    if (!renderedAnything && onlyMine) {
+      const tip = el('div', 'text-center py-6');
+      const clearMine = el('a', 'inline-block px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition', { href: buildCalHref({ mine: false }) });
+      clearMine.textContent = 'Show Full Release Calendar';
+      tip.appendChild(clearMine);
+      container.appendChild(tip);
+    }
+
+    mainEl.replaceChildren(container);
+  }
+
   // --- Router Dispatcher ---
   async function handleRouteChange() {
     if (typeof activeCleanup === 'function') {
@@ -1413,6 +2572,8 @@
         await renderActorView(route, reqId);
       } else if (route.name === 'watchlist') {
         renderWatchlistView();
+      } else if (route.name === 'calendar') {
+        await renderCalendarView(route, reqId);
       } else {
         await renderHomeView(route, reqId);
       }
@@ -1552,6 +2713,9 @@
     document.addEventListener('click', (e) => {
       if (!searchInput.contains(e.target) && !searchDropdown.contains(e.target)) {
         searchDropdown.classList.add('hidden');
+      }
+      if (openQuickMenuEl && !openQuickMenuEl.contains(e.target)) {
+        closeQuickMenu();
       }
     });
 
@@ -1814,12 +2978,166 @@
     });
   }
 
+  function initAniList() {
+    if (!window.streamHub || !window.streamHub.anilistGetState) return;
+
+    const modal = document.getElementById('anilist-modal');
+    const closeBtn = document.getElementById('anilist-close-btn');
+    const devBtn = document.getElementById('anilist-open-dev-btn');
+    const clientIdInput = document.getElementById('anilist-client-id-input');
+    const oauthBtn = document.getElementById('anilist-oauth-login-btn');
+    const tokenInput = document.getElementById('anilist-token-input');
+    const tokenBtn = document.getElementById('anilist-token-login-btn');
+    const profileBtn = document.getElementById('anilist-profile-btn');
+    const syncBtn = document.getElementById('anilist-sync-btn');
+    const logoutBtn = document.getElementById('anilist-logout-btn');
+    const errBanner = document.getElementById('anilist-error-banner');
+
+    if (!modal) return;
+
+    const showErr = (msg) => {
+      if (!errBanner) return;
+      if (msg) {
+        errBanner.textContent = `⚠️ ${msg}`;
+        errBanner.classList.remove('hidden');
+      } else {
+        errBanner.classList.add('hidden');
+      }
+    };
+
+    closeBtn.addEventListener('click', closeAniListModal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeAniListModal();
+    });
+
+    ['anilist-stat-watching-link', 'anilist-stat-planning-link', 'anilist-stat-completed-link'].forEach((id) => {
+      const link = document.getElementById(id);
+      if (link) link.addEventListener('click', closeAniListModal);
+    });
+
+    devBtn.addEventListener('click', () => {
+      window.streamHub.anilistOpenDevSettings();
+    });
+
+    oauthBtn.addEventListener('click', async () => {
+      showErr('');
+      const clientId = (clientIdInput.value || '').trim();
+      oauthBtn.disabled = true;
+      oauthBtn.textContent = 'Opening AniList Sign In...';
+      try {
+        const res = await window.streamHub.anilistLoginPopup({ clientId });
+        if (res && res.ok) {
+          anilistState = res.state;
+          renderAniListModal(anilistState);
+          closeAniListModal();
+          showToast({
+            icon: '✅',
+            title: 'Connected to AniList!',
+            message: `Welcome, ${anilistState.user?.name || 'user'}! Your lists are synced.`,
+            duration: 4000,
+          });
+          if (parseRoute().type === 'anime' || parseRoute().name === 'watch') {
+            handleRouteChange();
+          }
+        } else if (res && res.error) {
+          showErr(res.error);
+        }
+      } finally {
+        oauthBtn.disabled = false;
+        oauthBtn.textContent = 'Sign in with AniList';
+      }
+    });
+
+    tokenBtn.addEventListener('click', async () => {
+      showErr('');
+      const token = (tokenInput.value || '').trim();
+      if (!token) {
+        showErr('Please paste an AniList access token first.');
+        return;
+      }
+      tokenBtn.disabled = true;
+      tokenBtn.textContent = 'Verifying...';
+      try {
+        const res = await window.streamHub.anilistLoginToken(token);
+        if (res && res.ok) {
+          tokenInput.value = '';
+          anilistState = res.state;
+          renderAniListModal(anilistState);
+          closeAniListModal();
+          showToast({
+            icon: '✅',
+            title: 'Connected to AniList!',
+            message: `Welcome, ${anilistState.user?.name || 'user'}! Your lists are synced.`,
+            duration: 4000,
+          });
+          if (parseRoute().type === 'anime' || parseRoute().name === 'watch') {
+            handleRouteChange();
+          }
+        } else {
+          showErr((res && res.error) || 'Invalid token.');
+        }
+      } finally {
+        tokenBtn.disabled = false;
+        tokenBtn.textContent = 'Connect with Token';
+      }
+    });
+
+    profileBtn.addEventListener('click', () => {
+      const url = anilistState.user?.siteUrl;
+      if (url) window.streamHub.openExternal(url);
+    });
+
+    syncBtn.addEventListener('click', async () => {
+      const next = await window.streamHub.anilistSync();
+      if (next) {
+        anilistState = next;
+        renderAniListModal(anilistState);
+        showToast({
+          icon: '↻',
+          title: 'AniList Synced',
+          message: `${next.counts?.CURRENT || 0} Watching · ${next.counts?.PLANNING || 0} Planning · ${next.counts?.COMPLETED || 0} Complete`,
+          duration: 3200,
+        });
+        if (parseRoute().type === 'anime') handleRouteChange();
+      }
+    });
+
+    logoutBtn.addEventListener('click', async () => {
+      const next = await window.streamHub.anilistLogout();
+      if (next) {
+        anilistState = next;
+        renderAniListModal(anilistState);
+        showToast({
+          icon: '👋',
+          title: 'Signed out of AniList',
+          message: 'Your local StreamHUB library is untouched.',
+          duration: 3200,
+        });
+        if (parseRoute().type === 'anime' || parseRoute().name === 'watch') handleRouteChange();
+      }
+    });
+
+    window.streamHub.anilistGetState().then((state) => {
+      if (state) {
+        anilistState = state;
+        renderAniListModal(state);
+      }
+    });
+
+    window.streamHub.onAniListState((state) => {
+      if (!state) return;
+      anilistState = state;
+      renderAniListModal(state);
+    });
+  }
+
   window.addEventListener('hashchange', handleRouteChange);
   window.addEventListener('storage', updateWatchlistCounter);
 
   window.addEventListener('DOMContentLoaded', async () => {
     initHeader();
     initUpdater();
+    initAniList();
     await hydrateLibraryFromDesktop();
     if (!window.location.hash) {
       window.location.hash = '#/';
