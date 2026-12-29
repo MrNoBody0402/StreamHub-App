@@ -1,6 +1,6 @@
 {
   "name": "streamhub-desktop",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "StreamHUB standalone desktop application for discovering and watching movies and TV series.",
   "main": "src/main/main.js",
   "scripts": {

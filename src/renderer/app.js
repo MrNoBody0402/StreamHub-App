@@ -1363,6 +1363,7 @@
         if (subtype === 'tv') return item.media_type === 'tv';
         return true;
       }
+      if (filterType === 'all') return !item.is_anime;
       return true;
     };
 

@@ -70,9 +70,10 @@ const KEYWORDS = {
 
 function isAnimeResult(item) {
   return (
-    Array.isArray(item?.genre_ids) &&
-    item.genre_ids.includes(GENRES.animation) &&
-    item.original_language === 'ja'
+    Boolean(item?.is_anime) ||
+    (Array.isArray(item?.genre_ids) &&
+      item.genre_ids.includes(GENRES.animation) &&
+      item.original_language === 'ja')
   );
 }
 
@@ -167,10 +168,11 @@ async function getHomeData({ query = '', genre = '', typeFilter = 'all', subtype
         results = results.filter((item) => item.media_type === cleanSubtype);
       }
       results = results.map((item) => ({ ...item, is_anime: true }));
-    } else if (cleanType === 'movie') {
-      results = results.filter((item) => item.media_type === 'movie' && !isAnimeResult(item));
-    } else if (cleanType === 'tv') {
-      results = results.filter((item) => item.media_type === 'tv' && !isAnimeResult(item));
+    } else {
+      results = results.filter((item) => !isAnimeResult(item));
+      if (cleanType === 'movie' || cleanType === 'tv') {
+        results = results.filter((item) => item.media_type === cleanType);
+      }
     }
     return { mode: 'search', query: cleanQuery, typeFilter: cleanType, subtype: cleanSubtype, searchResults: results };
   }
@@ -278,8 +280,8 @@ async function getHomeData({ query = '', genre = '', typeFilter = 'all', subtype
           })
         : Promise.resolve([]),
     ]);
-    const movies = cleanType === 'movie' ? rawMovies.filter((m) => !isAnimeResult(m)) : rawMovies;
-    const shows = cleanType === 'tv' ? rawShows.filter((s) => !isAnimeResult(s)) : rawShows;
+    const movies = rawMovies.filter((m) => !isAnimeResult(m));
+    const shows = rawShows.filter((s) => !isAnimeResult(s));
     return {
       mode: 'genre',
       selectedGenre: cleanGenre,
@@ -305,11 +307,11 @@ async function getHomeData({ query = '', genre = '', typeFilter = 'all', subtype
       : Promise.resolve([]),
   ]);
 
-  // Keep Movies tab strictly non-anime movies and TV Series tab strictly non-anime TV series
-  const trendingMovies = cleanType === 'movie' ? rawTrendingMovies.filter((m) => !isAnimeResult(m)) : rawTrendingMovies;
-  const popularMovies = cleanType === 'movie' ? rawPopularMovies.filter((m) => !isAnimeResult(m)) : rawPopularMovies;
-  const trendingShows = cleanType === 'tv' ? rawTrendingShows.filter((s) => !isAnimeResult(s)) : rawTrendingShows;
-  const popularShows = cleanType === 'tv' ? rawPopularShows.filter((s) => !isAnimeResult(s)) : rawPopularShows;
+  // Keep Explore, Movies, and TV Series strictly non-anime
+  const trendingMovies = rawTrendingMovies.filter((m) => !isAnimeResult(m));
+  const popularMovies = rawPopularMovies.filter((m) => !isAnimeResult(m));
+  const trendingShows = rawTrendingShows.filter((s) => !isAnimeResult(s));
+  const popularShows = rawPopularShows.filter((s) => !isAnimeResult(s));
 
   let heroItem = null;
   let heroType = 'movie';
