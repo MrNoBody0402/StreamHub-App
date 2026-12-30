@@ -323,13 +323,18 @@ async function resolveAnimeMapping(details, mediaType, season = 1, episode = 1) 
   }
 }
 
-// Clean, single-list anime embed server templates (easy to add/reorder providers anytime).
-// `idType`: 'anilist' (preferred, clean AniList IDs) or 'mal' (auto-resolved silently behind the scenes).
+// Clean, single-list anime embed server templates (AniList IDs only).
+// Easy to add, reorder, or remove providers anytime in one place.
 const ANIME_SERVER_TEMPLATES = [
   {
     label: 'MegaPlay',
     idType: 'anilist',
     buildUrl: ({ id, ep, mode }) => `https://megaplay.buzz/stream/ani/${id}/${ep}/${mode}`,
+  },
+  {
+    label: 'Zokoanime',
+    idType: 'anilist',
+    buildUrl: ({ id, ep, mode }) => `https://zokoanime.video/stream/ani/${id}/${ep}/${mode}`,
   },
   {
     label: 'VidNest',
@@ -342,14 +347,9 @@ const ANIME_SERVER_TEMPLATES = [
     buildUrl: ({ id, ep, mode }) => `https://vidnest.fun/animepahe/${id}/${ep}/${mode}`,
   },
   {
-    label: 'VidPlus',
+    label: 'AniSrc',
     idType: 'anilist',
-    buildUrl: ({ id, ep, mode }) => `https://player.vidplus.to/embed/anime/${id}/${ep}?dub=${mode === 'dub' ? 'true' : 'false'}`,
-  },
-  {
-    label: 'VidLink',
-    idType: 'mal',
-    buildUrl: ({ id, ep, mode }) => `https://vidlink.pro/anime/${id}/${ep}/${mode}?fallback=true`,
+    buildUrl: ({ id, ep, mode }) => `https://anisrc.ru/embed/${id}/${ep}/${mode}`,
   },
 ];
 

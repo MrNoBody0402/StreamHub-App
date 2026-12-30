@@ -1,5 +1,10 @@
 # Changelog
 
+## StreamHUB 1.2.2
+
+### Changed
+- Updated anime streaming servers: added 2 new servers and removed 2 outdated servers (5 AniList-based servers active).
+
 ## StreamHUB 1.2.1
 
 ### Fixed

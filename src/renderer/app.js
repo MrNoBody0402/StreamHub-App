@@ -1687,9 +1687,9 @@
     const tip = el('div', 'flex flex-wrap items-center gap-2 text-[11px] text-zinc-400 px-3 py-2 rounded-xl bg-zinc-900/60 border border-white/5 mb-8');
     if (isAnime) {
       const hasMappedAnime = Boolean(data.animeMeta && data.animeMeta.anilistId);
-      tip.innerHTML = hasMappedAnime
-        ? '<span class="text-violet-400 font-bold">🎌 AniList SUB / DUB Ready:</span><span>Toggle <b>SUB</b> or <b>DUB</b> above anytime. If a dub isn\'t available on one server, try switching across <b>MegaPlay</b>, <b>VidNest</b>, <b>AnimePahe</b>, <b>VidPlus</b>, or <b>VidLink</b>.</span>'
-        : '<span class="text-amber-400 font-bold">⚠️ Fallback Stream:</span><span>We couldn\'t match an AniList ID for this title, so standard TMDB servers are active. Try switching servers if audio options vary.</span>';
+    tip.innerHTML = hasMappedAnime
+      ? '<span class="text-violet-400 font-bold">🎌 AniList SUB / DUB Ready:</span><span>Toggle <b>SUB</b> or <b>DUB</b> above anytime. If a dub isn\'t available on one server, try switching across <b>MegaPlay</b>, <b>Zokoanime</b>, <b>VidNest</b>, <b>AnimePahe</b>, <b>VidPlus</b>, <b>Megavid</b>, or <b>AniSrc</b>.</span>'
+      : '<span class="text-amber-400 font-bold">⚠️ Fallback Stream:</span><span>We couldn\'t match an AniList ID for this title, so standard TMDB servers are active. Try switching servers if audio options vary.</span>';
     } else {
       tip.innerHTML = '<span class="text-emerald-400 font-bold">🛡️ Anti-Ad Active:</span><span>Pop-up windows, ad trackers, and popunder scripts are blocked automatically. If a stream buffers, switch servers above or press <b>F11</b> for Fullscreen.</span>';
     }
