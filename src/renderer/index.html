@@ -17,7 +17,7 @@
 
   <!-- Glassmorphic App Header -->
   <header class="sticky top-0 z-50 glass-nav shadow-glass">
-    <div class="w-full max-w-[1800px] mx-auto px-3 sm:px-6 lg:px-8 2xl:px-12 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div id="primary-header-row" class="w-full max-w-[1800px] mx-auto px-3 sm:px-6 lg:px-8 2xl:px-12 py-3 flex flex-wrap items-center justify-between gap-3">
 
       <!-- Left: App History Controls & Branding -->
       <div class="flex items-center gap-2.5 sm:gap-4">
@@ -34,13 +34,17 @@
           </button>
         </div>
 
-        <a href="#/" class="group flex items-center active:scale-95 transition transform duration-200" title="StreamHUB Home">
-          <img src="/assets/icon_banner.png" alt="StreamHUB" class="w-36 sm:w-40 h-auto group-hover:scale-[1.02] transition duration-300" />
+        <a href="#/" class="app-brand group flex items-center gap-2.5 active:scale-95 transition transform duration-200" title="StreamHUB Home">
+          <img src="/assets/icon.png" alt="" class="app-brand-mark w-10 h-10 rounded-xl object-cover group-hover:scale-[1.04] transition duration-300" />
+          <span class="flex flex-col leading-none">
+            <span class="font-display text-lg font-black tracking-tight text-white">Stream<span class="text-rose-400">HUB</span></span>
+            <span class="mt-1 text-[9px] font-bold uppercase tracking-[0.2em] text-zinc-500">Your next story</span>
+          </span>
         </a>
       </div>
 
       <!-- Center Navigation -->
-      <nav aria-label="Main navigation" class="order-3 md:order-2 w-full md:w-auto flex items-center gap-1 overflow-x-auto no-scrollbar pt-1 md:pt-0">
+      <nav aria-label="Main navigation" class="primary-nav order-3 md:order-2 w-full md:w-auto flex items-center gap-1 overflow-x-auto no-scrollbar pt-1 md:pt-0">
         <a href="#/" data-nav="all" class="nav-type-link border border-transparent px-2 sm:px-3 py-2 rounded-lg text-sm font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">Explore</a>
         <a href="#/?type=movie" data-nav="movie" class="nav-type-link border border-transparent px-2 sm:px-3 py-2 rounded-lg text-sm font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">Movies</a>
         <a href="#/?type=tv" data-nav="tv" class="nav-type-link border border-transparent px-2 sm:px-3 py-2 rounded-lg text-sm font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">TV Series</a>
@@ -53,7 +57,7 @@
       </nav>
 
       <!-- Right: Update Alert, Watchlist, Anti-Ad Shield, Search -->
-      <div class="order-2 md:order-3 flex items-center gap-2 sm:gap-2.5 flex-grow sm:flex-grow-0 justify-end">
+      <div class="header-tools order-2 md:order-3 flex items-center gap-2 sm:gap-2.5 flex-grow sm:flex-grow-0 justify-end">
         <button id="update-available-btn" type="button" title="New update available — view patch notes" class="hidden update-pill-pulse flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-violet-500/20 text-violet-200 hover:bg-violet-500/30 text-xs font-bold transition border border-violet-400/50 shadow-sm active:scale-95 shrink-0">
           <span>🚀</span>
           <span id="update-pill-label" class="hidden xl:inline">Update</span>

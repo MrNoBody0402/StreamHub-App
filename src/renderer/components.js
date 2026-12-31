@@ -121,7 +121,7 @@ function createMediaCard(item, options = {}) {
   link.appendChild(posterBox);
 
   const meta = el('div', 'mt-2.5');
-  const titleEl = el('p', `font-bold text-xs sm:text-sm text-zinc-100 ${itemIsAnime ? 'group-hover:text-violet-400' : 'group-hover:text-rose-400'} truncate transition`);
+  const titleEl = el('p', `media-card-title whitespace-normal break-words leading-snug font-bold text-xs sm:text-sm text-zinc-100 ${itemIsAnime ? 'group-hover:text-violet-400' : 'group-hover:text-rose-400'} transition`);
   titleEl.textContent = titleText;
   meta.appendChild(titleEl);
 
