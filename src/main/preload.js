@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('streamHub', {
   saveLibrary: (payload) => ipcRenderer.invoke('library:save', payload),
   getAdBlockStats: () => ipcRenderer.invoke('adblock:get-stats'),
   toggleAdBlock: () => ipcRenderer.invoke('adblock:toggle'),
+  resetAdBlockStats: () => ipcRenderer.invoke('adblock:reset-stats'),
   onAdBlockStats: (callback) => {
     const handler = (_event, stats) => callback(stats);
     ipcRenderer.on('adblock:stats', handler);

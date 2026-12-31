@@ -53,11 +53,15 @@ function createMediaCard(item, options = {}) {
 
   const wrapper = el('div', 'group relative flex flex-col transition duration-300 transform hover:-translate-y-1.5');
   const queryParts = [];
-  if (mediaType === 'tv' && Number.isInteger(season) && Number.isInteger(episode)) {
+  if (itemIsAnime && Number.isInteger(episode)) {
+    queryParts.push(`episode=${episode}`);
+  } else if (mediaType === 'tv' && Number.isInteger(season) && Number.isInteger(episode)) {
     queryParts.push(`season=${season}`, `episode=${episode}`);
   }
   const query = queryParts.length > 0 ? `?${queryParts.join('&')}` : '';
-  const targetHref = `#/watch/${encodeURIComponent(mediaType)}/${encodeURIComponent(item.id)}${query}`;
+  const targetHref = itemIsAnime
+    ? `#/watch/anime/${encodeURIComponent(item.anilistId || item.id)}${query}`
+    : `#/watch/${encodeURIComponent(mediaType)}/${encodeURIComponent(item.id)}${query}`;
 
   const link = el('a', 'block', { href: onClick ? '#/' : targetHref });
   if (typeof onClick === 'function') {
@@ -72,7 +76,13 @@ function createMediaCard(item, options = {}) {
     `relative aspect-[2/3] w-full rounded-2xl overflow-hidden glass-card border border-white/10 ${itemIsAnime ? 'group-hover:border-sky-400/60 group-hover:shadow-[0_12px_30px_-5px_rgba(14,165,233,0.3)]' : 'group-hover:border-rose-500/60 group-hover:shadow-[0_12px_30px_-5px_rgba(225,29,72,0.35)]'} transition-all duration-300`
   );
 
-  const resolvedPosterSrc = posterUrl || (typeof posterPath === 'string' && posterPath.startsWith('/') ? `${TMDB_IMG_W500}${posterPath}` : '');
+  const resolvedPosterSrc =
+    posterUrl ||
+    (typeof posterPath === 'string' && posterPath.startsWith('/')
+      ? `${TMDB_IMG_W500}${posterPath}`
+      : typeof posterPath === 'string' && /^https?:\/\//i.test(posterPath)
+        ? posterPath
+        : '');
   if (resolvedPosterSrc) {
     const img = el('img', 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-500', {
       src: resolvedPosterSrc,

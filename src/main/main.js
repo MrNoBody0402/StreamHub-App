@@ -7,7 +7,14 @@ const tmdb = require('./tmdbService');
 const { AntiAdShield, isExtraAdHost } = require('./adBlocker');
 const { UpdateService, DEFAULT_REPO, isAllowedReleaseUrl } = require('./updateService');
 const { AniListAuthService } = require('./anilistAuthService');
-const { resolveAnimeMapping, getAnimeReleaseCalendar } = require('./animeService');
+const {
+  getAnimeReleaseCalendar,
+  getAnimeCatalog,
+  searchAnime,
+  getAnimeDetails,
+  getAnimeWatchData,
+  getAnimeRecommendations,
+} = require('./animeService');
 
 const PREFERRED_PORT = 45821;
 const RENDERER_DIR = path.resolve(__dirname, '../renderer');
@@ -144,81 +151,95 @@ function startLocalServer() {
           return sendJson(res, 200, data);
         }
 
-        if (pathname === '/api/resolve-tmdb') {
-          const title = (reqUrl.searchParams.get('title') || '').trim();
-          const romaji = (reqUrl.searchParams.get('romaji') || '').trim();
-          const year = Number.parseInt(reqUrl.searchParams.get('year') || '', 10) || null;
-          const format = (reqUrl.searchParams.get('format') || 'TV').toUpperCase();
-          const wantType = format === 'MOVIE' ? 'movie' : 'tv';
-
-          const queries = [title, romaji].filter((v, i, arr) => v && arr.indexOf(v) === i);
-          let best = null;
-          let bestScore = -Infinity;
-
-          for (const q of queries) {
-            const candidates = await tmdb.searchMedia(q);
-            for (const c of candidates) {
-              let score = 0;
-              const cType = c.media_type;
-              if (cType === wantType) score += 60;
-              const isAnime = Array.isArray(c.genre_ids) && c.genre_ids.includes(16) && c.original_language === 'ja';
-              if (isAnime) score += 80;
-              const cTitle = String(c.title || c.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-              const qNorm = q.toLowerCase().replace(/[^a-z0-9]/g, '');
-              if (cTitle && qNorm) {
-                if (cTitle === qNorm) score += 100;
-                else if (cTitle.includes(qNorm) || qNorm.includes(cTitle)) score += 45;
-              }
-              const cDate = c.release_date || c.first_air_date || '';
-              const cYear = cDate ? Number.parseInt(cDate.slice(0, 4), 10) : null;
-              if (year && cYear) {
-                const diff = Math.abs(cYear - year);
-                if (diff === 0) score += 50;
-                else if (diff === 1) score += 25;
-                else score -= Math.min(30, diff * 4);
-              }
-              if (score > bestScore) {
-                bestScore = score;
-                best = c;
-              }
-            }
-            if (best && bestScore >= 200) break;
-          }
-
-          if (!best) {
-            return sendJson(res, 404, { found: false });
-          }
-          return sendJson(res, 200, {
-            found: true,
-            id: best.id,
-            media_type: best.media_type || wantType,
-            title: best.title || best.name || title,
+        if (pathname === '/api/anime/catalog') {
+          const data = await getAnimeCatalog({
+            page: reqUrl.searchParams.get('page') || 1,
+            subtype: reqUrl.searchParams.get('subtype') || 'all',
+            genre: reqUrl.searchParams.get('genre') || '',
           });
+          return sendJson(res, 200, data);
+        }
+
+        if (pathname === '/api/anime/search') {
+          const q = (reqUrl.searchParams.get('q') || '').trim();
+          const results = await searchAnime(q, {
+            page: reqUrl.searchParams.get('page') || 1,
+            subtype: reqUrl.searchParams.get('subtype') || 'all',
+            genre: reqUrl.searchParams.get('genre') || '',
+          });
+          return sendJson(res, 200, { mode: 'search', query: q, results, searchResults: results });
+        }
+
+        const animeWatchMatch = pathname.match(/^\/api\/anime\/(\d+)\/watch$/);
+        if (animeWatchMatch) {
+          const persisted = readPersistedState();
+          const requestedAudio = (reqUrl.searchParams.get('audio') || persisted.animeAudio || 'sub').toLowerCase();
+          const data = await getAnimeWatchData(
+            animeWatchMatch[1],
+            reqUrl.searchParams.get('episode') || 1,
+            requestedAudio === 'dub' ? 'dub' : 'sub'
+          );
+          if (!data) return sendJson(res, 404, { error: 'Anime not found.' });
+          return sendJson(res, 200, data);
+        }
+
+        const animeRecommendationsMatch = pathname.match(/^\/api\/anime\/(\d+)\/recommendations$/);
+        if (animeRecommendationsMatch) {
+          const data = await getAnimeRecommendations(
+            animeRecommendationsMatch[1],
+            reqUrl.searchParams.get('page') || 2
+          );
+          if (!data) return sendJson(res, 404, { error: 'Anime not found.' });
+          return sendJson(res, 200, data);
+        }
+
+        const animeDetailsMatch = pathname.match(/^\/api\/anime\/details\/(\d+)$/);
+        if (animeDetailsMatch) {
+          const details = await getAnimeDetails(animeDetailsMatch[1]);
+          if (!details) return sendJson(res, 404, { error: 'Anime not found.' });
+          return sendJson(res, 200, details);
         }
 
         if (pathname === '/api/search') {
           const q = (reqUrl.searchParams.get('q') || '').trim();
           if (q.length < 2) {
-            return sendJson(res, 200, { results: [] });
+            return sendJson(res, 200, { mode: 'search', query: q, results: [], searchResults: [] });
           }
-          const raw = await tmdb.searchMedia(q);
-          const results = raw.slice(0, 7).map((item) => {
-            const releaseDate = item.release_date || item.first_air_date || '';
-            const isAnime =
-              Array.isArray(item.genre_ids) &&
-              item.genre_ids.includes(16) &&
-              item.original_language === 'ja';
-            return {
-              id: item.id,
-              title: item.title || item.name || 'Untitled',
-              media_type: item.media_type || 'movie',
-              is_anime: isAnime,
-              poster_path: item.poster_path,
-              year: releaseDate ? releaseDate.slice(0, 4) : '',
-              vote_average: item.vote_average ? Number(item.vote_average.toFixed(1)) : 0,
-            };
+          const typeFilter = ['movie', 'tv', 'anime'].includes(reqUrl.searchParams.get('type'))
+            ? reqUrl.searchParams.get('type')
+            : 'all';
+          const limit = Math.min(60, Math.max(1, Number.parseInt(reqUrl.searchParams.get('limit') || '14', 10) || 14));
+          const [raw, animeResults] = await Promise.all([
+            typeFilter === 'anime' ? Promise.resolve([]) : tmdb.searchMedia(q),
+            typeFilter === 'movie' || typeFilter === 'tv' ? Promise.resolve([]) : searchAnime(q, { page: 1 }),
+          ]);
+          const liveActionResults = raw
+            .filter((item) => typeFilter === 'all' || typeFilter === item.media_type)
+            .map((item) => {
+              const releaseDate = item.release_date || item.first_air_date || '';
+              return {
+                id: item.id,
+                title: item.title || item.name || 'Untitled',
+                media_type: item.media_type || 'movie',
+                poster_path: item.poster_path,
+                year: releaseDate ? releaseDate.slice(0, 4) : '',
+                vote_average: item.vote_average ? Number(item.vote_average.toFixed(1)) : 0,
+              };
+            });
+          const results = [];
+          const anime = animeResults.slice(0, limit);
+          const liveAction = liveActionResults.slice(0, limit);
+          for (let index = 0; index < Math.max(anime.length, liveAction.length); index += 1) {
+            if (anime[index]) results.push(anime[index]);
+            if (liveAction[index]) results.push(liveAction[index]);
+          }
+          const limitedResults = results.slice(0, limit);
+          return sendJson(res, 200, {
+            mode: 'search',
+            query: q,
+            results: limitedResults,
+            searchResults: limitedResults,
           });
-          return sendJson(res, 200, { results });
         }
 
         if (pathname.startsWith('/assets/')) {
@@ -466,6 +487,18 @@ function registerIpcHandlers() {
     const state = readPersistedState();
     return {
       animeAudio: state.animeAudio === 'dub' ? 'dub' : 'sub',
+      preferredServer: ['vidsrc', '2embed', 'vidlink', 'megaplay', 'zokoanime', 'vidnest', 'animepahe', 'anisrc'].includes(state.preferredServer)
+        ? state.preferredServer
+        : 'auto',
+      rememberContinueWatching: state.rememberContinueWatching !== false,
+      showAdultAnime: state.showAdultAnime !== false,
+      includeAnimeExtras: state.includeAnimeExtras !== false,
+      defaultAnimeSection: ['trending', 'popular', 'topRated'].includes(state.defaultAnimeSection)
+        ? state.defaultAnimeSection
+        : 'trending',
+      cardDensity: state.cardDensity === 'compact' ? 'compact' : 'comfortable',
+      accentColor: ['rose', 'violet', 'sky'].includes(state.accentColor) ? state.accentColor : 'rose',
+      reduceMotion: state.reduceMotion === true,
     };
   });
 
@@ -475,6 +508,22 @@ function registerIpcHandlers() {
     if (payload.animeAudio === 'sub' || payload.animeAudio === 'dub') {
       next.animeAudio = payload.animeAudio;
     }
+    if (['auto', 'vidsrc', '2embed', 'vidlink', 'megaplay', 'zokoanime', 'vidnest', 'animepahe', 'anisrc'].includes(payload.preferredServer)) {
+      next.preferredServer = payload.preferredServer;
+    }
+    if (typeof payload.rememberContinueWatching === 'boolean') {
+      next.rememberContinueWatching = payload.rememberContinueWatching;
+    }
+    if (typeof payload.showAdultAnime === 'boolean') next.showAdultAnime = payload.showAdultAnime;
+    if (typeof payload.includeAnimeExtras === 'boolean') next.includeAnimeExtras = payload.includeAnimeExtras;
+    if (['trending', 'popular', 'topRated'].includes(payload.defaultAnimeSection)) {
+      next.defaultAnimeSection = payload.defaultAnimeSection;
+    }
+    if (payload.cardDensity === 'comfortable' || payload.cardDensity === 'compact') {
+      next.cardDensity = payload.cardDensity;
+    }
+    if (['rose', 'violet', 'sky'].includes(payload.accentColor)) next.accentColor = payload.accentColor;
+    if (typeof payload.reduceMotion === 'boolean') next.reduceMotion = payload.reduceMotion;
     writePersistedState(next);
     return true;
   });
@@ -563,37 +612,14 @@ function registerIpcHandlers() {
         throw new Error('Missing anime details.');
       }
 
-      let anilistId = Number(payload.anilistId || 0) || null;
+      const anilistId = Number(payload.anilistId || 0);
+      if (!Number.isSafeInteger(anilistId) || anilistId <= 0) {
+        throw new Error('A valid AniList ID is required to update this anime.');
+      }
       let totalEpisodes = Number(payload.totalEpisodes || 0) || null;
       let progress = Number.isInteger(payload.progress) ? payload.progress : null;
-
-      if (!anilistId) {
-        const mediaType = payload.mediaType === 'movie' ? 'movie' : 'tv';
-        const pseudoDetails = {
-          id: payload.tmdbId || 0,
-          title: payload.title || '',
-          name: payload.title || '',
-          original_title: payload.originalTitle || '',
-          original_name: payload.originalTitle || '',
-          release_date: payload.year ? `${payload.year}-01-01` : '',
-          first_air_date: payload.year ? `${payload.year}-01-01` : '',
-        };
-        const mapped = await resolveAnimeMapping(
-          pseudoDetails,
-          mediaType,
-          payload.season || 1,
-          payload.episode || 1
-        );
-        if (!mapped || !mapped.anilistId) {
-          throw new Error(`Couldn't find "${payload.title || 'this title'}" on AniList.`);
-        }
-        anilistId = mapped.anilistId;
-        if (mapped.episodeNumber && progress === null && mediaType === 'tv') {
-          progress = mapped.episodeNumber;
-        }
-        if (mediaType === 'movie' && !totalEpisodes) {
-          totalEpisodes = 1;
-        }
+      if (payload.mediaType === 'movie' && !totalEpisodes) {
+        totalEpisodes = 1;
       }
 
       return await anilistService.saveEntry({
@@ -634,14 +660,18 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('adblock:get-stats', () => {
-    return antiAdShield ? antiAdShield.getStats() : { enabled: true, blockedCount: 0 };
+    return antiAdShield ? antiAdShield.getStats() : { enabled: true, blockedCount: 0, lastBlockedHost: '' };
   });
 
   ipcMain.handle('adblock:toggle', () => {
-    if (!antiAdShield) return { enabled: true, blockedCount: 0 };
+    if (!antiAdShield) return { enabled: true, blockedCount: 0, lastBlockedHost: '' };
     const nextStats = antiAdShield.setEnabled(!antiAdShield.enabled);
     writePersistedState({ adBlockEnabled: nextStats.enabled });
     return nextStats;
+  });
+
+  ipcMain.handle('adblock:reset-stats', () => {
+    return antiAdShield ? antiAdShield.resetStats() : { enabled: true, blockedCount: 0, lastBlockedHost: '' };
   });
 }
 

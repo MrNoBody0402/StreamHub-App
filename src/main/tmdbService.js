@@ -1,5 +1,3 @@
-const { isAnimeMedia, resolveAnimeMapping, buildAnimeServers } = require('./animeService');
-
 const TMDB_READ_TOKEN =
   'eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiI0OTliNDA0N2ZmMWQwNDViOTIyM2I5Y2U3MGUzODU0OSIsIm5iZiI6MTc5MjE2NTA2NC42OTkwMDAxLCJzdWIiOiI2YWQyNDRjODFhMWI1OTlmOWNjNjMwYWIiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.vh43kyFptJyGO88URqMRSiiL7QsDiIc6EqE1QfSY4UY';
 const BASE_URL = 'https://api.themoviedb.org/3';
@@ -109,38 +107,9 @@ async function getMediaList({ mediaType = 'movie', category = 'popular', page = 
 
   try {
     const data = await tmdbFetch(path);
-    return data.results || [];
+    return (data.results || []).filter((item) => !isAnimeResult(item));
   } catch (err) {
     console.error(`Error fetching ${category} ${mediaType}:`, err.message);
-    return [];
-  }
-}
-
-async function getAnimeList({
-  mediaType = 'tv',
-  page = 1,
-  genreId = null,
-  keywordId = null,
-  sortBy = 'popularity.desc',
-  minVotes = null,
-}) {
-  const genresParam = genreId && genreId !== GENRES.animation ? `${GENRES.animation},${genreId}` : `${GENRES.animation}`;
-  let path = `/discover/${mediaType}?with_genres=${genresParam}&with_original_language=ja&sort_by=${sortBy}&page=${page}`;
-  if (keywordId) {
-    path += `&with_keywords=${keywordId}`;
-  }
-  if (minVotes) {
-    path += `&vote_count.gte=${minVotes}`;
-  }
-  try {
-    const data = await tmdbFetch(path);
-    return (data.results || []).map((item) => ({
-      ...item,
-      media_type: mediaType,
-      is_anime: true,
-    }));
-  } catch (err) {
-    console.error(`Error fetching anime ${mediaType}:`, err.message);
     return [];
   }
 }
@@ -160,104 +129,28 @@ async function getHomeData({ query = '', genre = '', typeFilter = 'all', subtype
   const keywordId = KEYWORDS[cleanGenre] || null;
   const hasFilter = Boolean(cleanGenre && (genreId || tvGenreId || keywordId));
 
-  if (cleanQuery) {
-    let results = await searchMedia(cleanQuery);
-    if (cleanType === 'anime') {
-      results = results.filter(isAnimeResult);
-      if (cleanSubtype !== 'all') {
-        results = results.filter((item) => item.media_type === cleanSubtype);
-      }
-      results = results.map((item) => ({ ...item, is_anime: true }));
-    } else {
-      results = results.filter((item) => !isAnimeResult(item));
-      if (cleanType === 'movie' || cleanType === 'tv') {
-        results = results.filter((item) => item.media_type === cleanType);
-      }
-    }
-    return { mode: 'search', query: cleanQuery, typeFilter: cleanType, subtype: cleanSubtype, searchResults: results };
-  }
-
-  // Dedicated Anime section
   if (cleanType === 'anime') {
-    const wantShows = cleanSubtype === 'all' || cleanSubtype === 'tv';
-    const wantMovies = cleanSubtype === 'all' || cleanSubtype === 'movie';
-
-    if (hasFilter) {
-      // On TV anime, prefer keywordId for romance/isekai/mecha/sliceoflife/sports/supernatural
-      const showGenre = keywordId ? null : tvGenreId;
-      const movieGenre = genreId || null;
-      const movieKeyword = movieGenre ? null : keywordId;
-
-      const [animeShows, animeMovies] = await Promise.all([
-        wantShows
-          ? getAnimeList({ mediaType: 'tv', page: pageNum, genreId: showGenre, keywordId })
-          : Promise.resolve([]),
-        wantMovies
-          ? getAnimeList({ mediaType: 'movie', page: pageNum, genreId: movieGenre, keywordId: movieKeyword })
-          : Promise.resolve([]),
-      ]);
-      return {
-        mode: 'anime-genre',
-        selectedGenre: cleanGenre,
-        typeFilter: 'anime',
-        subtype: cleanSubtype,
-        animeShows,
-        animeMovies,
-        page: pageNum,
-      };
+    if (cleanQuery) {
+      return { mode: 'search', query: cleanQuery, typeFilter: 'anime', subtype: cleanSubtype, searchResults: [] };
     }
-
-    const [popularAnimeShows, topAnimeShows, popularAnimeMovies] = await Promise.all([
-      wantShows
-        ? getAnimeList({ mediaType: 'tv', page: pageNum, sortBy: 'popularity.desc' })
-        : Promise.resolve([]),
-      wantShows
-        ? getAnimeList({ mediaType: 'tv', page: pageNum, sortBy: 'vote_average.desc', minVotes: 250 })
-        : Promise.resolve([]),
-      wantMovies
-        ? getAnimeList({ mediaType: 'movie', page: pageNum, sortBy: 'popularity.desc' })
-        : Promise.resolve([]),
-    ]);
-
-    let heroItem = null;
-    let heroType = 'tv';
-    if (pageNum === 1) {
-      const heroPool = wantShows
-        ? [...topAnimeShows.slice(0, 6), ...popularAnimeShows]
-        : popularAnimeMovies;
-      const withBackdrop =
-        heroPool.find((item) => item.backdrop_path && (item.vote_average || 0) >= 8.0) ||
-        heroPool.find((item) => item.backdrop_path) ||
-        heroPool[0];
-      if (withBackdrop) {
-        heroItem = withBackdrop;
-        heroType = withBackdrop.media_type || (wantShows ? 'tv' : 'movie');
-      }
-    }
-
-    const seenShowIds = new Set();
-    const dedupTopShows = topAnimeShows.filter((s) => {
-      if (heroItem && heroType === 'tv' && s.id === heroItem.id) return false;
-      if (seenShowIds.has(s.id)) return false;
-      seenShowIds.add(s.id);
-      return true;
-    });
-
     return {
-      mode: 'anime',
+      mode: 'home',
       typeFilter: 'anime',
-      subtype: cleanSubtype,
-      heroItem,
-      heroType,
-      popularAnimeShows: heroItem && heroType === 'tv'
-        ? popularAnimeShows.filter((s) => s.id !== heroItem.id)
-        : popularAnimeShows,
-      topAnimeShows: dedupTopShows,
-      popularAnimeMovies: heroItem && heroType === 'movie'
-        ? popularAnimeMovies.filter((m) => m.id !== heroItem.id)
-        : popularAnimeMovies,
+      heroItem: null,
+      trendingMovies: [],
+      popularMovies: [],
+      trendingShows: [],
+      popularShows: [],
       page: pageNum,
     };
+  }
+
+  if (cleanQuery) {
+    let results = await searchMedia(cleanQuery);
+    if (cleanType === 'movie' || cleanType === 'tv') {
+      results = results.filter((item) => item.media_type === cleanType);
+    }
+    return { mode: 'search', query: cleanQuery, typeFilter: cleanType, subtype: cleanSubtype, searchResults: results };
   }
 
   if (hasFilter) {
@@ -307,11 +200,10 @@ async function getHomeData({ query = '', genre = '', typeFilter = 'all', subtype
       : Promise.resolve([]),
   ]);
 
-  // Keep Explore, Movies, and TV Series strictly non-anime
-  const trendingMovies = rawTrendingMovies.filter((m) => !isAnimeResult(m));
-  const popularMovies = rawPopularMovies.filter((m) => !isAnimeResult(m));
-  const trendingShows = rawTrendingShows.filter((s) => !isAnimeResult(s));
-  const popularShows = rawPopularShows.filter((s) => !isAnimeResult(s));
+  const trendingMovies = rawTrendingMovies;
+  const popularMovies = rawPopularMovies;
+  const trendingShows = rawTrendingShows;
+  const popularShows = rawPopularShows;
 
   let heroItem = null;
   let heroType = 'movie';
@@ -373,45 +265,16 @@ async function getWatchData(mediaType, tmdbId, season = 1, episode = 1, audio = 
     episodesList = Array.from({ length: epCount }, (_, i) => i + 1);
   }
 
-  const isAnime = isAnimeMedia(details);
-  let animeMeta = null;
-  let serversByAudio = null;
-  let servers = getServers(safeType, tmdbId, safeSeason, safeEpisode);
-
-  if (isAnime && details) {
-    animeMeta = await resolveAnimeMapping(details, safeType, safeSeason, safeEpisode);
-    serversByAudio = {
-      sub: buildAnimeServers({
-        animeMeta,
-        audio: 'sub',
-        mediaType: safeType,
-        tmdbId,
-        season: safeSeason,
-        episode: safeEpisode,
-      }),
-      dub: buildAnimeServers({
-        animeMeta,
-        audio: 'dub',
-        mediaType: safeType,
-        tmdbId,
-        season: safeSeason,
-        episode: safeEpisode,
-      }),
-    };
-    servers = serversByAudio[safeAudio];
-  }
-
   return {
     details,
     cast,
     recommendations: recData ? recData.results : [],
     recommendationsHasMore: recData ? recData.total_pages > 1 : false,
     recommendationsError: recData === null,
-    servers,
-    serversByAudio,
-    isAnime,
+    servers: getServers(safeType, tmdbId, safeSeason, safeEpisode),
+    isAnime: false,
     animeAudio: safeAudio,
-    animeMeta,
+    animeMeta: null,
     mediaType: safeType,
     tmdbId,
     season: safeSeason,
@@ -425,7 +288,7 @@ async function getMediaRecommendations(mediaType, tmdbId, page = 1) {
   try {
     const data = await tmdbFetch(`/${safeType}/${tmdbId}/recommendations?page=${page}`);
     return {
-      results: (data.results || []).map((item) => ({
+      results: (data.results || []).filter((item) => !isAnimeResult(item)).map((item) => ({
         id: item.id,
         title: item.title || item.name || 'Untitled',
         media_type: safeType,
@@ -450,7 +313,7 @@ async function getPersonDetails(personId, page = 1) {
     ]);
 
     const sorted = (credits.cast || []).slice().sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
-    const processed = sorted.map((item) => {
+    const processed = sorted.filter((item) => !isAnimeResult(item)).map((item) => {
       const mType = item.media_type || (item.first_air_date || item.name ? 'tv' : 'movie');
       return {
         id: item.id,
@@ -481,7 +344,11 @@ async function getPersonDetails(personId, page = 1) {
 async function searchMedia(query) {
   try {
     const data = await tmdbFetch(`/search/multi?query=${encodeURIComponent(query)}`);
-    return (data.results || []).filter((item) => item.media_type === 'movie' || item.media_type === 'tv');
+    return (data.results || []).filter(
+      (item) =>
+        (item.media_type === 'movie' || item.media_type === 'tv') &&
+        !isAnimeResult(item)
+    );
   } catch (err) {
     console.error('Error searching media:', err.message);
     return [];

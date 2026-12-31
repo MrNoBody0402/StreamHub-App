@@ -5,7 +5,7 @@ const { ElectronBlocker } = require('@ghostery/adblocker-electron');
 const BUNDLED_ENGINE_PATH = path.resolve(__dirname, '../../assets/adblocker-engine.bin');
 const REFRESH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-// High-confidence streaming popunder / redirect ad domains blocked even before EasyList match
+// Supplemental ad-network and popunder hosts that may evade the bundled filter lists
 const EXTRA_AD_HOSTS = [
   'popads.net',
   'popcash.net',
@@ -44,6 +44,29 @@ const EXTRA_AD_HOSTS = [
   'pushame.com',
   'notifpush.com',
   'zurich-cdn.com',
+  'ad-delivery.net',
+  'adform.net',
+  'adnxs.com',
+  'adroll.com',
+  'adsrvr.org',
+  'advertising.com',
+  'amazon-adsystem.com',
+  'bidswitch.net',
+  'casalemedia.com',
+  'contextweb.com',
+  'criteo.com',
+  'criteo.net',
+  'exosrv.com',
+  'openx.net',
+  'pubmatic.com',
+  'rubiconproject.com',
+  'sharethrough.com',
+  'smartadserver.com',
+  'sovrn.com',
+  'trafficstars.com',
+  'triplelift.com',
+  'yieldmo.com',
+  'zedo.com',
 ];
 
 function isExtraAdHost(rawUrl) {
@@ -63,16 +86,18 @@ class AntiAdShield {
     this.session = null;
     this.enabled = true;
     this.blockedCount = 0;
+    this.lastBlockedHost = '';
   }
 
   incrementBlocked(url = '') {
     this.blockedCount += 1;
+    try {
+      this.lastBlockedHost = new URL(url).hostname.toLowerCase();
+    } catch {
+      this.lastBlockedHost = '';
+    }
     if (typeof this.onStatsChange === 'function') {
-      this.onStatsChange({
-        enabled: this.enabled,
-        blockedCount: this.blockedCount,
-        lastBlockedUrl: url,
-      });
+      this.onStatsChange(this.getStats());
     }
   }
 
@@ -80,7 +105,18 @@ class AntiAdShield {
     return {
       enabled: this.enabled,
       blockedCount: this.blockedCount,
+      lastBlockedHost: this.lastBlockedHost,
     };
+  }
+
+  resetStats() {
+    this.blockedCount = 0;
+    this.lastBlockedHost = '';
+    const stats = this.getStats();
+    if (typeof this.onStatsChange === 'function') {
+      this.onStatsChange(stats);
+    }
+    return stats;
   }
 
   async loadEngine() {
@@ -150,7 +186,7 @@ class AntiAdShield {
     // Wrap onBeforeRequest so we enforce EXTRA_AD_HOSTS + track live blocked count
     const originalOnBeforeRequest = this.blocker.onBeforeRequest;
     this.blocker.onBeforeRequest = (details, callback) => {
-      if (details.url && !details.url.startsWith('http://127.0.0.1') && isExtraAdHost(details.url)) {
+      if (this.enabled && details.url && !details.url.startsWith('http://127.0.0.1') && isExtraAdHost(details.url)) {
         this.incrementBlocked(details.url);
         callback({ cancel: true });
         return;

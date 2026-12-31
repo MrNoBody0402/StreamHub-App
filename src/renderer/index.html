@@ -63,10 +63,35 @@
           <span id="update-pill-label" class="hidden xl:inline">Update</span>
         </button>
 
-        <button id="adblock-btn" type="button" title="Anti-Ad Shield (Click to toggle)" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 text-xs font-bold transition border border-emerald-500/35 shadow-sm active:scale-95 shrink-0">
-          <span>🛡️</span>
-          <span class="hidden lg:inline">Anti-Ad</span>
-          <span id="adblock-count" class="px-1.5 py-0.2 text-[10px] font-extrabold rounded-full bg-emerald-500/25 text-emerald-200">ON</span>
+        <div id="adblock-controller" class="relative shrink-0">
+          <button id="adblock-btn" type="button" title="Open Ad Blocker Controller" aria-controls="adblock-panel" aria-expanded="false" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 text-xs font-bold transition border border-emerald-500/35 shadow-sm active:scale-95 shrink-0">
+            <span>🛡️</span>
+            <span class="hidden lg:inline">Anti-Ad</span>
+            <span id="adblock-count" class="px-1.5 py-0.2 text-[10px] font-extrabold rounded-full bg-emerald-500/25 text-emerald-200">ON</span>
+          </button>
+          <section id="adblock-panel" class="hidden absolute right-0 top-full mt-2 w-72 max-w-[calc(100vw-1.5rem)] glass-dropdown rounded-2xl p-4 shadow-2xl border border-white/10 z-[80]" aria-labelledby="adblock-panel-title">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="adblock-panel-title" class="text-sm font-bold text-white">Ad Blocker Controller</h2>
+                <p id="adblock-panel-status" class="mt-1 text-[11px] text-emerald-300">Protection is on</p>
+              </div>
+              <span class="text-lg" aria-hidden="true">🛡️</span>
+            </div>
+            <div class="mt-3 rounded-xl bg-black/20 border border-white/5 p-3 text-[11px] text-zinc-300">
+              <p><span id="adblock-blocked-count" class="font-bold text-white">0</span> ad requests or pop-ups blocked</p>
+              <p class="mt-1 text-zinc-400">Last blocked host: <span id="adblock-last-host" class="text-zinc-200">None yet</span></p>
+            </div>
+            <p class="mt-3 text-[10px] leading-relaxed text-zinc-500">Pausing filter lists does not disable StreamHUB's safety rules for pop-up windows and external navigation.</p>
+            <div class="mt-3 flex items-center gap-2">
+              <button id="adblock-toggle-btn" type="button" class="flex-1 px-3 py-2 rounded-lg bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25 text-xs font-bold border border-emerald-400/20 transition">Pause Filters</button>
+              <button id="adblock-reset-btn" type="button" class="px-3 py-2 rounded-lg bg-white/5 text-zinc-300 hover:bg-white/10 disabled:opacity-40 disabled:pointer-events-none text-xs font-bold border border-white/10 transition">Reset Count</button>
+            </div>
+          </section>
+        </div>
+
+        <button id="settings-btn" type="button" title="Open Settings" aria-haspopup="dialog" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-zinc-900/80 text-zinc-300 hover:text-white hover:bg-zinc-800 text-xs font-bold transition border border-white/10 active:scale-95 shrink-0">
+          <span aria-hidden="true">⚙️</span>
+          <span class="hidden lg:inline">Settings</span>
         </button>
 
         <a href="#/watchlist" class="relative group flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 text-xs font-bold text-zinc-200 hover:text-white transition border border-white/10 hover:border-rose-500/40 shadow-sm active:scale-95 shrink-0">
@@ -158,6 +183,120 @@
         <button id="confirm-cancel-btn" type="button" class="px-4 py-2 rounded-xl glass-pill text-xs font-bold text-zinc-300 hover:text-white">Cancel</button>
         <button id="confirm-ok-btn" type="button" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white shadow-glow-sm">Clear All</button>
       </div>
+    </div>
+  </div>
+
+  <!-- App Preferences -->
+  <div id="settings-modal" class="hidden fixed inset-0 z-[105] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="glass-dropdown rounded-3xl p-5 sm:p-7 max-w-2xl w-full shadow-2xl border border-white/10 max-h-[90vh] flex flex-col">
+      <div class="flex items-start justify-between gap-3 mb-5">
+        <div>
+          <h2 id="settings-modal-title" class="font-display font-bold text-xl text-white">Settings</h2>
+          <p class="text-xs text-zinc-400 mt-1">Personalize playback, anime discovery, and appearance.</p>
+        </div>
+        <button id="settings-close-btn" type="button" class="p-1.5 rounded-xl glass-pill text-zinc-400 hover:text-white transition" aria-label="Close settings">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <form id="settings-form" class="min-h-0 overflow-y-auto">
+        <div class="grid md:grid-cols-2 gap-4">
+          <section class="settings-section">
+            <h3>Playback</h3>
+            <label class="settings-field">
+              <span>Default anime audio</span>
+              <select id="settings-anime-audio" class="settings-select">
+                <option value="sub">Japanese audio (SUB)</option>
+                <option value="dub">English audio (DUB)</option>
+              </select>
+            </label>
+            <label class="settings-field">
+              <span>Preferred server</span>
+              <select id="settings-preferred-server" class="settings-select">
+                <option value="auto">Auto (first available)</option>
+                <option value="vidsrc">VidSrc.me</option>
+                <option value="2embed">2Embed</option>
+                <option value="vidlink">VidLink</option>
+                <option value="megaplay">MegaPlay</option>
+                <option value="zokoanime">Zokoanime</option>
+                <option value="vidnest">VidNest</option>
+                <option value="animepahe">AnimePahe</option>
+                <option value="anisrc">AniSrc</option>
+              </select>
+              <span class="settings-help">If a title has no matching server, StreamHUB uses the first available one.</span>
+            </label>
+            <label class="settings-toggle">
+              <input id="settings-remember-progress" type="checkbox" />
+              <span>
+                <span class="settings-toggle-title">Remember continue watching</span>
+                <span class="settings-help">Save the last selected episode in your Continue Watching list.</span>
+              </span>
+            </label>
+          </section>
+
+          <section class="settings-section">
+            <h3>Anime Content</h3>
+            <label class="settings-toggle">
+              <input id="settings-show-adult" type="checkbox" />
+              <span>
+                <span class="settings-toggle-title">Show adult anime</span>
+                <span class="settings-help">Adult titles are visible by default; turn this off to hide them from discovery.</span>
+              </span>
+            </label>
+            <label class="settings-toggle">
+              <input id="settings-include-extras" type="checkbox" />
+              <span>
+                <span class="settings-toggle-title">Include specials and OVAs</span>
+                <span class="settings-help">Include these formats in anime results and recommendations.</span>
+              </span>
+            </label>
+            <label class="settings-field">
+              <span>Show this anime section first</span>
+              <select id="settings-anime-section" class="settings-select">
+                <option value="trending">Trending</option>
+                <option value="popular">Popular</option>
+                <option value="topRated">Top Rated</option>
+              </select>
+            </label>
+          </section>
+
+          <section class="settings-section md:col-span-2">
+            <h3>Appearance</h3>
+            <div class="grid sm:grid-cols-2 gap-3">
+              <label class="settings-field">
+                <span>Card layout</span>
+                <select id="settings-card-density" class="settings-select">
+                  <option value="comfortable">Comfortable</option>
+                  <option value="compact">Compact</option>
+                </select>
+              </label>
+              <label class="settings-field">
+                <span>Accent color</span>
+                <select id="settings-accent-color" class="settings-select">
+                  <option value="rose">Rose</option>
+                  <option value="violet">Violet</option>
+                  <option value="sky">Sky</option>
+                </select>
+              </label>
+            </div>
+            <label class="settings-toggle mt-3">
+              <input id="settings-reduce-motion" type="checkbox" />
+              <span>
+                <span class="settings-toggle-title">Reduce animations</span>
+                <span class="settings-help">Use shorter transitions and disable decorative motion.</span>
+              </span>
+            </label>
+          </section>
+        </div>
+
+        <p id="settings-error" class="hidden mt-4 text-xs text-rose-300" role="alert"></p>
+        <div class="flex items-center justify-end gap-2 pt-5 mt-5 border-t border-white/5">
+          <button id="settings-cancel-btn" type="button" class="px-4 py-2 rounded-xl glass-pill text-xs font-bold text-zinc-300 hover:text-white transition">Cancel</button>
+          <button id="settings-save-btn" type="submit" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white shadow-glow-sm transition">Save Settings</button>
+        </div>
+      </form>
     </div>
   </div>
 

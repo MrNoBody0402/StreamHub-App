@@ -1,19 +1,31 @@
 # StreamHUB Desktop App
 
-Standalone Electron desktop application for **StreamHUB** — browse trending movies, popular TV series, actor filmographies, manage your local watchlist, and stream directly in a dedicated app window without opening a browser.
+Standalone Electron desktop application for **StreamHUB** — browse live-action movies and TV series, discover and stream anime from AniList, explore actor filmographies, and manage your local watchlist in a dedicated app window.
 
 ## Highlights
 
 - **Double-Click Windows App:** Built with Electron and packaged into a standalone `.exe` (no Python, Django, or browser required).
 - **Fits Any Monitor Resolution:** Automatically adapts initial window bounds to your display's `workArea` (from 1366×768 laptops to 1440p, 4K, and ultrawide monitors), remembers your window size/maximized state safely across display changes, and uses fluid CSS grids + viewport-scaled player framing (`Wide Mode` & `F11` Fullscreen).
-- **Built-In Anti-Ad Shield:** Combines EasyList/uBlock network + cosmetic + scriptlet filtering (`@ghostery/adblocker-electron`), streaming popunder domain blocking, and Electron popup/redirect blocking (`setWindowOpenHandler` + `will-frame-navigate`), with a live `🛡️ Anti-Ad` status & blocked-count toggle in the header.
+- **Built-In Anti-Ad Shield:** Combines EasyList/uBlock network + cosmetic + scriptlet filtering (`@ghostery/adblocker-electron`), supplemental ad-network/popunder host rules, and Electron popup/redirect blocking (`setWindowOpenHandler` + `will-frame-navigate`). The header controller shows filter status, blocked count, last blocked host, and controls to pause/resume filters or reset the count.
 - **Persistent Library:** Your **Watchlist** and **Continue Watching** history are persisted locally in your Windows user app-data folder (`streamhub-state.json`).
 
 ## Output Executables (`dist/`)
 
 After building, you'll find:
-- `dist/StreamHUB-1.2.1-Portable.exe` — Double-click to run directly with zero installation.
-- `dist/StreamHUB-1.2.1-Setup.exe` — Windows installer (adds Desktop & Start Menu shortcuts).
+- `dist/StreamHUB-1.2.5-Portable.exe` — Double-click to run directly with zero installation.
+- `dist/StreamHUB-1.2.5-Setup.exe` — Windows installer (adds Desktop & Start Menu shortcuts).
+
+## Patch Notes
+
+### StreamHUB v1.2.5
+
+- **AniList-powered anime:** Anime discovery, search, details, and watch pages use AniList data directly, while TMDB remains focused on live-action movies and TV.
+- **Season-aware playback:** Anime seasons link through AniList relations, with season episode lists starting at Episode 1 and previous/next season navigation.
+- **Improved anime discovery:** Adult anime and specials/OVAs are included by default, with settings to filter them; anime results are also available in global search suggestions and results.
+- **Expanded discovery:** Anime recommendations, seasonal fallback titles, and adult-aware release calendar entries make more related anime easier to find.
+- **Ad Shield controls:** Expanded ad/pop-under filtering and a header controller for pausing/resuming filters and resetting block statistics.
+- **New Settings panel:** Configure default anime audio and server, Continue Watching history, anime content visibility, default anime section, card density, accent color, and reduced motion.
+- **UI refinements:** Updated discovery cards and navigation, with preference-driven appearance options while retaining local watchlist and playback-history syncing.
 
 ## Development Commands
 

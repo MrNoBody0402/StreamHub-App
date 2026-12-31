@@ -146,6 +146,102 @@
   let routeRequestId = 0;
   let lastCatalogType = 'all';
   let toastTimer = null;
+  const PREFERENCE_STORAGE_KEY = 'streamhub_preferences';
+  const DEFAULT_PREFERENCES = {
+    animeAudio: 'sub',
+    preferredServer: 'auto',
+    rememberContinueWatching: true,
+    showAdultAnime: true,
+    includeAnimeExtras: true,
+    defaultAnimeSection: 'trending',
+    cardDensity: 'comfortable',
+    accentColor: 'rose',
+    reduceMotion: false,
+  };
+  let appPreferences = { ...DEFAULT_PREFERENCES };
+
+  function normalizePreferences(candidate = {}) {
+    const prefs = candidate && typeof candidate === 'object' ? candidate : {};
+    return {
+      animeAudio: prefs.animeAudio === 'dub' ? 'dub' : 'sub',
+      preferredServer: ['auto', 'vidsrc', '2embed', 'vidlink', 'megaplay', 'zokoanime', 'vidnest', 'animepahe', 'anisrc'].includes(prefs.preferredServer)
+        ? prefs.preferredServer
+        : 'auto',
+      rememberContinueWatching: prefs.rememberContinueWatching !== false,
+      showAdultAnime: prefs.showAdultAnime !== false,
+      includeAnimeExtras: prefs.includeAnimeExtras !== false,
+      defaultAnimeSection: ['trending', 'popular', 'topRated'].includes(prefs.defaultAnimeSection)
+        ? prefs.defaultAnimeSection
+        : 'trending',
+      cardDensity: prefs.cardDensity === 'compact' ? 'compact' : 'comfortable',
+      accentColor: ['rose', 'violet', 'sky'].includes(prefs.accentColor) ? prefs.accentColor : 'rose',
+      reduceMotion: prefs.reduceMotion === true,
+    };
+  }
+
+  function loadLocalPreferences() {
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(PREFERENCE_STORAGE_KEY) || '{}');
+    } catch (err) {
+      console.error('Could not read local preferences:', err);
+    }
+    appPreferences = normalizePreferences({
+      ...saved,
+      animeAudio: saved.animeAudio || getAnimeAudio(),
+    });
+    applyAppearancePreferences();
+  }
+
+  function applyAppearancePreferences() {
+    document.documentElement.dataset.accent = appPreferences.accentColor;
+    document.documentElement.dataset.cardDensity = appPreferences.cardDensity;
+    document.documentElement.dataset.reduceMotion = String(appPreferences.reduceMotion);
+  }
+
+  async function saveAppPreferences(partial) {
+    const next = normalizePreferences({ ...appPreferences, ...partial });
+    appPreferences = next;
+    try {
+      localStorage.setItem(PREFERENCE_STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem('streamhub_anime_audio', next.animeAudio);
+    } catch (err) {
+      console.error('Could not save local preferences:', err);
+      throw err;
+    }
+    applyAppearancePreferences();
+    if (window.streamHub && typeof window.streamHub.savePrefs === 'function') {
+      const saved = await window.streamHub.savePrefs(next);
+      if (!saved) throw new Error('Desktop preferences could not be saved.');
+    }
+    return next;
+  }
+
+  function shouldShowAnime(item) {
+    if (!item) return false;
+    if (!appPreferences.showAdultAnime && item.isAdult) return false;
+    if (!appPreferences.includeAnimeExtras && ['OVA', 'SPECIAL'].includes(item.format)) return false;
+    return true;
+  }
+
+  function getServerProviderId(server) {
+    const source = String(server?.provider || server?.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (source.includes('vidsrc')) return 'vidsrc';
+    if (source.includes('2embed')) return '2embed';
+    if (source.includes('vidlink')) return 'vidlink';
+    if (source.includes('megaplay')) return 'megaplay';
+    if (source.includes('zokoanime')) return 'zokoanime';
+    if (source.includes('vidnest')) return 'vidnest';
+    if (source.includes('animepahe')) return 'animepahe';
+    if (source.includes('anisrc')) return 'anisrc';
+    return '';
+  }
+
+  function getPreferredServerIndex(servers = []) {
+    if (appPreferences.preferredServer === 'auto') return 0;
+    const index = servers.findIndex((server) => getServerProviderId(server) === appPreferences.preferredServer);
+    return index >= 0 ? index : 0;
+  }
 
   // --- AniList Account & Tracking State ---
   const ANILIST_STATUS_OPTIONS = [
@@ -505,10 +601,11 @@
 
   function createAnimeCardOptions(item, mediaType, extraOpts = {}) {
     const title = item.title || item.name || 'Untitled';
-    const originalTitle = item.original_title || item.original_name || '';
+    const originalTitle = item.titleRomaji || item.original_title || item.original_name || '';
     const rawDate = item.release_date || item.first_air_date || '';
     const year = rawDate ? rawDate.slice(0, 4) : '';
-    const matched = findAniListEntry({ title, originalTitle, year, mediaType });
+    const anilistId = item.anilistId || item.id;
+    const matched = findAniListEntry({ anilistId, title, originalTitle, year, mediaType });
     const statusMeta = matched ? ANILIST_STATUS_BY_KEY[matched.status] : null;
 
     const triggerWrap = el('div', 'mt-2 relative');
@@ -588,7 +685,7 @@
                 title,
                 originalTitle,
                 year,
-                anilistId: currentEntry?.anilistId || null,
+                anilistId: currentEntry?.anilistId || anilistId,
                 season: 1,
                 episode: 1,
               },
@@ -612,6 +709,7 @@
     return {
       forcedType: mediaType,
       isAnime: true,
+      posterUrl: item.coverImage || undefined,
       statusBadge: statusMeta ? { label: statusMeta.label, className: statusMeta.badgeClass } : null,
       footerNode: triggerWrap,
       ...extraOpts,
@@ -709,28 +807,9 @@
           subtitleOverride: subtitle,
           statusBadge: { label: activeMeta.label, className: activeMeta.badgeClass },
           footerNode: selector.node,
-          onClick: async () => {
-            showToast({
-              icon: '🔎',
-              title: 'Opening in StreamHUB...',
-              message: `Finding "${entry.title}" stream.`,
-              duration: 2500,
-            });
-            try {
-              const r = await fetch(
-                `/api/resolve-tmdb?title=${encodeURIComponent(entry.title)}&romaji=${encodeURIComponent(entry.titleRomaji || '')}&year=${encodeURIComponent(entry.year || '')}&format=${encodeURIComponent(entry.format || 'TV')}`
-              );
-              if (!r.ok) throw new Error('Not found');
-              const resolved = await r.json();
-              if (resolved && resolved.found && resolved.id) {
-                const epQuery = !isMovie && entry.progress > 0 ? `?season=1&episode=${Math.min(entry.progress, entry.episodes || entry.progress)}` : '';
-                window.location.hash = `#/watch/${encodeURIComponent(resolved.media_type)}/${encodeURIComponent(resolved.id)}${epQuery}`;
-                return;
-              }
-            } catch {
-              // Fallback to anime search
-            }
-            window.location.hash = `#/?type=anime&q=${encodeURIComponent(entry.title)}`;
+          onClick: () => {
+            const episodeQuery = !isMovie && entry.progress > 0 ? `?episode=${Math.min(entry.progress, entry.episodes || entry.progress)}` : '';
+            window.location.hash = `#/watch/anime/${encodeURIComponent(entry.anilistId)}${episodeQuery}`;
           },
         })
       );
@@ -750,14 +829,9 @@
 
   function setAnimeAudio(mode) {
     const safeMode = mode === 'dub' ? 'dub' : 'sub';
-    try {
-      localStorage.setItem('streamhub_anime_audio', safeMode);
-    } catch {
-      // Ignore storage errors
-    }
-    if (window.streamHub && typeof window.streamHub.savePrefs === 'function') {
-      window.streamHub.savePrefs({ animeAudio: safeMode });
-    }
+    saveAppPreferences({ animeAudio: safeMode }).catch((err) => {
+      console.error('Could not save anime audio preference:', err);
+    });
     return safeMode;
   }
 
@@ -848,8 +922,17 @@
       }
       if (typeof window.streamHub.getPrefs === 'function') {
         const prefs = await window.streamHub.getPrefs();
-        if (prefs && (prefs.animeAudio === 'sub' || prefs.animeAudio === 'dub')) {
-          localStorage.setItem('streamhub_anime_audio', prefs.animeAudio);
+        if (prefs) {
+          let localPrefs = {};
+          try {
+            localPrefs = JSON.parse(localStorage.getItem(PREFERENCE_STORAGE_KEY) || '{}');
+          } catch (err) {
+            console.error('Could not read local preferences:', err);
+          }
+          appPreferences = normalizePreferences({ ...prefs, ...localPrefs });
+          localStorage.setItem(PREFERENCE_STORAGE_KEY, JSON.stringify(appPreferences));
+          localStorage.setItem('streamhub_anime_audio', appPreferences.animeAudio);
+          applyAppearancePreferences();
         }
       }
     } catch (err) {
@@ -874,6 +957,16 @@
     const [rawPath, rawQuery = ''] = hashBody.split('?');
     const path = rawPath || '/';
     const params = new URLSearchParams(rawQuery);
+
+    const animeWatchMatch = path.match(/^\/watch\/anime\/(\d+)\/?$/);
+    if (animeWatchMatch) {
+      return {
+        name: 'watch',
+        mediaType: 'anime',
+        anilistId: animeWatchMatch[1],
+        episode: Math.max(1, Number.parseInt(params.get('episode') || '1', 10) || 1),
+      };
+    }
 
     const watchMatch = path.match(/^\/watch\/(movie|tv)\/(\d+)\/?$/);
     if (watchMatch) {
@@ -970,10 +1063,19 @@
     const isAnimeTab = route.type === 'anime';
     mainEl.replaceChildren(createLoadingState(isAnimeTab ? 'Loading anime catalog...' : 'Loading catalog...'));
 
-    const res = await fetch(
-      `/api/home?q=${encodeURIComponent(route.query)}&genre=${encodeURIComponent(route.genre)}&type=${encodeURIComponent(route.type)}&subtype=${encodeURIComponent(route.subtype || 'all')}&page=1`
-    );
-    const data = await res.json();
+    const res = isAnimeTab && route.subtype === 'mylist'
+      ? null
+      : isAnimeTab
+        ? route.query
+          ? await fetch(`/api/anime/search?q=${encodeURIComponent(route.query)}&subtype=${encodeURIComponent(route.subtype || 'all')}&genre=${encodeURIComponent(route.genre)}`)
+          : await fetch(`/api/anime/catalog?page=1&subtype=${encodeURIComponent(route.subtype || 'all')}&genre=${encodeURIComponent(route.genre)}`)
+        : route.query && route.type === 'all'
+          ? await fetch(`/api/search?q=${encodeURIComponent(route.query)}&type=all&limit=60`)
+          : await fetch(
+            `/api/home?q=${encodeURIComponent(route.query)}&genre=${encodeURIComponent(route.genre)}&type=${encodeURIComponent(route.type)}&subtype=${encodeURIComponent(route.subtype || 'all')}&page=1`
+          );
+    if (res && !res.ok) throw new Error('Could not load catalog data');
+    const data = res ? await res.json() : {};
     if (reqId !== routeRequestId) return;
 
     const container = el('div', 'animate-fade-in');
@@ -984,7 +1086,8 @@
       h2.append(el('span', `w-1.5 h-6 ${isAnimeTab ? 'bg-violet-500' : 'bg-rose-500'} rounded-full shadow-glow-sm`), document.createTextNode(`Search Results for "${data.query}"`));
       header.appendChild(h2);
 
-      const results = (data.searchResults || []).filter((item) => item.poster_path);
+      const results = (data.searchResults || data.results || [])
+        .filter((item) => item.poster_path && (!item.is_anime || shouldShowAnime(item)));
       if (results.length > 0) {
         const countBadge = el('span', 'text-xs font-semibold text-zinc-400 bg-zinc-900/80 px-3 py-1 rounded-full border border-white/5');
         countBadge.textContent = `${results.length} titles found`;
@@ -993,7 +1096,7 @@
 
         const grid = el('div', 'media-grid');
         results.forEach((item) => {
-          if (item.is_anime) {
+          if (isAnimeTab || item.is_anime) {
             const mt = item.media_type === 'movie' ? 'movie' : 'tv';
             grid.appendChild(createMediaCard(item, createAnimeCardOptions(item, mt)));
           } else {
@@ -1008,7 +1111,7 @@
         const p1 = el('p', 'text-zinc-200 font-semibold text-base mb-1');
         p1.textContent = 'No titles found';
         const p2 = el('p', 'text-zinc-400 text-xs max-w-sm mx-auto');
-        p2.textContent = `We couldn't find any ${isAnimeTab ? 'anime' : 'movies or TV series'} matching "${data.query}".`;
+        p2.textContent = `We couldn't find any ${isAnimeTab ? 'anime' : 'movies, TV series, or anime'} matching "${data.query}".`;
         const back = el('a', 'inline-block mt-5 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 font-bold text-xs text-white transition shadow-glow-sm', { href: isAnimeTab ? '#/?type=anime' : '#/' });
         back.textContent = isAnimeTab ? 'Back to Anime' : 'Back to Explore';
         empty.append(p1, p2, back);
@@ -1027,8 +1130,8 @@
       const h1 = el('h1', 'text-2xl sm:text-3xl font-display font-black text-white tracking-tight');
       h1.textContent = route.subtype === 'mylist'
         ? 'My AniList'
-        : data.mode === 'anime-genre'
-          ? `${formatGenreLabel(data.selectedGenre)} Anime`
+        : route.genre
+          ? `${formatGenreLabel(route.genre)} Anime`
           : 'Anime Hub';
       const subBadge = el('span', 'px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-violet-500/20 text-violet-300 border border-violet-400/35');
       subBadge.textContent = 'SUB & DUB';
@@ -1102,6 +1205,9 @@
 
     let moviesGrid = null;
     let showsGrid = null;
+    let trendingAnimeGrid = null;
+    let popularAnimeGrid = null;
+    let topAnimeGrid = null;
     const seenMovieIds = new Set();
     const seenShowIds = new Set();
     const appendUniqueCard = (grid, seenSet, item, cardOpts) => {
@@ -1111,49 +1217,42 @@
     };
 
     if (data.mode === 'anime') {
-      if (data.popularAnimeShows && data.popularAnimeShows.length > 0) {
-        const sec = el('section', 'mb-10 sm:mb-12');
-        sec.appendChild(createSectionHeading('Popular anime series', 'Trending Japanese series with SUB & DUB support.'));
-        showsGrid = el('div', 'media-grid');
-        data.popularAnimeShows.forEach((s) => appendUniqueCard(showsGrid, seenShowIds, s, createAnimeCardOptions(s, 'tv')));
-        sec.appendChild(showsGrid);
-        container.appendChild(sec);
-      }
-
-      if (data.topAnimeShows && data.topAnimeShows.length > 0) {
-        const sec = el('section', 'mb-10 sm:mb-12');
-        sec.appendChild(createSectionHeading('Top-rated anime', 'Critically acclaimed fan favorites.'));
-        const topGrid = el('div', 'media-grid');
-        data.topAnimeShows.forEach((s) => topGrid.appendChild(createMediaCard(s, createAnimeCardOptions(s, 'tv'))));
-        sec.appendChild(topGrid);
-        container.appendChild(sec);
-      }
-
-      if (data.popularAnimeMovies && data.popularAnimeMovies.length > 0) {
-        const sec = el('section', 'mb-10 sm:mb-12');
-        sec.appendChild(createSectionHeading('Anime movies', 'Feature-length anime films ready to stream.'));
-        moviesGrid = el('div', 'media-grid');
-        data.popularAnimeMovies.forEach((m) => appendUniqueCard(moviesGrid, seenMovieIds, m, createAnimeCardOptions(m, 'movie')));
-        sec.appendChild(moviesGrid);
-        container.appendChild(sec);
-      }
-    } else if (data.mode === 'anime-genre') {
-      if (data.animeShows && data.animeShows.length > 0) {
-        const sec = el('section', 'mb-10 sm:mb-12');
-        sec.appendChild(createSectionHeading('Anime Series'));
-        showsGrid = el('div', 'media-grid');
-        data.animeShows.forEach((s) => appendUniqueCard(showsGrid, seenShowIds, s, createAnimeCardOptions(s, 'tv', { badgeLabel: formatGenreLabel(data.selectedGenre) })));
-        sec.appendChild(showsGrid);
-        container.appendChild(sec);
-      }
-      if (data.animeMovies && data.animeMovies.length > 0) {
-        const sec = el('section', 'mb-10 sm:mb-12');
-        sec.appendChild(createSectionHeading('Anime Movies'));
-        moviesGrid = el('div', 'media-grid');
-        data.animeMovies.forEach((m) => appendUniqueCard(moviesGrid, seenMovieIds, m, createAnimeCardOptions(m, 'movie', { badgeLabel: formatGenreLabel(data.selectedGenre) })));
-        sec.appendChild(moviesGrid);
-        container.appendChild(sec);
-      }
+      const animeSections = [
+        {
+          key: 'trending',
+          title: 'Trending anime',
+          description: 'Trending titles on AniList.',
+          items: data.trendingAnime,
+          setGrid: (grid) => { trendingAnimeGrid = grid; },
+        },
+        {
+          key: 'popular',
+          title: 'Popular anime',
+          description: 'Popular titles on AniList.',
+          items: data.popularAnime,
+          setGrid: (grid) => { popularAnimeGrid = grid; },
+        },
+        {
+          key: 'topRated',
+          title: 'Top-rated anime',
+          description: 'Highest-scoring titles on AniList.',
+          items: data.topAnime,
+          setGrid: (grid) => { topAnimeGrid = grid; },
+        },
+      ];
+      const preferredSection = animeSections.find((section) => section.key === appPreferences.defaultAnimeSection);
+      const orderedSections = [preferredSection, ...animeSections.filter((section) => section !== preferredSection)];
+      orderedSections.forEach((section) => {
+        const visibleAnime = (section.items || []).filter(shouldShowAnime);
+        if (visibleAnime.length === 0) return;
+        const sectionEl = el('section', 'mb-10 sm:mb-12');
+        sectionEl.appendChild(createSectionHeading(section.title, section.description));
+        const grid = el('div', 'media-grid');
+        section.setGrid(grid);
+        visibleAnime.forEach((anime) => grid.appendChild(createMediaCard(anime, createAnimeCardOptions(anime, anime.media_type))));
+        sectionEl.appendChild(grid);
+        container.appendChild(sectionEl);
+      });
     } else if (data.mode === 'home') {
       const wantMovies = route.type === 'all' || route.type === 'movie';
       const wantShows = route.type === 'all' || route.type === 'tv';
@@ -1224,23 +1323,41 @@
       currentPage += 1;
 
       try {
-        const nextRes = await fetch(
-          `/api/home?genre=${encodeURIComponent(route.genre)}&type=${encodeURIComponent(route.type)}&subtype=${encodeURIComponent(route.subtype || 'all')}&page=${currentPage}`
-        );
+        const nextRes = isAnimeTab
+          ? await fetch(`/api/anime/catalog?page=${currentPage}&subtype=${encodeURIComponent(route.subtype || 'all')}&genre=${encodeURIComponent(route.genre)}`)
+          : await fetch(
+              `/api/home?genre=${encodeURIComponent(route.genre)}&type=${encodeURIComponent(route.type)}&subtype=${encodeURIComponent(route.subtype || 'all')}&page=${currentPage}`
+            );
+        if (!nextRes.ok) throw new Error('Could not load the next catalog page');
         const nextData = await nextRes.json();
         if (reqId !== routeRequestId) return;
+
+        if (isAnimeTab) {
+          const appendAnimePage = (grid, items) => {
+            if (!grid) return;
+            (items || []).filter(shouldShowAnime).forEach((anime) => {
+              grid.appendChild(createMediaCard(anime, createAnimeCardOptions(anime, anime.media_type)));
+            });
+          };
+          const hasMoreAnime = ['trendingAnime', 'popularAnime', 'topAnime']
+            .some((key) => Array.isArray(nextData[key]) && nextData[key].some(shouldShowAnime));
+          if (!hasMoreAnime) {
+            hasMore = false;
+            loadLabel.textContent = 'No More Titles Available';
+            loadBtn.classList.add('opacity-60', 'pointer-events-none');
+          } else {
+            appendAnimePage(trendingAnimeGrid, nextData.trendingAnime);
+            appendAnimePage(popularAnimeGrid, nextData.popularAnime);
+            appendAnimePage(topAnimeGrid, nextData.topAnime);
+          }
+          return;
+        }
 
         let nextMovies = [];
         let nextShows = [];
         if (nextData.mode === 'home') {
           nextMovies = [...(nextData.trendingMovies || []), ...(nextData.popularMovies || [])];
           nextShows = [...(nextData.trendingShows || []), ...(nextData.popularShows || [])];
-        } else if (nextData.mode === 'anime') {
-          nextMovies = nextData.popularAnimeMovies || [];
-          nextShows = nextData.popularAnimeShows || [];
-        } else if (nextData.mode === 'anime-genre') {
-          nextMovies = nextData.animeMovies || [];
-          nextShows = nextData.animeShows || [];
         } else {
           nextMovies = nextData.movies || [];
           nextShows = nextData.shows || [];
@@ -1251,7 +1368,7 @@
           loadLabel.textContent = 'No More Titles Available';
           loadBtn.classList.add('opacity-60', 'pointer-events-none');
         } else {
-          const badge = nextData.mode === 'genre' || nextData.mode === 'anime-genre' ? formatGenreLabel(nextData.selectedGenre) : null;
+          const badge = nextData.mode === 'genre' ? formatGenreLabel(nextData.selectedGenre) : null;
           if (moviesGrid) {
             nextMovies.forEach((m) => appendUniqueCard(moviesGrid, seenMovieIds, m, isAnimeTab ? createAnimeCardOptions(m, 'movie', { badgeLabel: badge }) : { forcedType: 'movie', isAnime: false, badgeLabel: badge }));
           }
@@ -1351,10 +1468,12 @@
   }
 
   function buildContinueWatchingSection(filterType = 'all', subtype = 'all') {
+    if (!appPreferences.rememberContinueWatching) return null;
     const matchesFilter = (item) => {
       if (!item || (item.media_type !== 'movie' && item.media_type !== 'tv') || !item.id || !item.title) {
         return false;
       }
+      if (item.is_anime && !shouldShowAnime(item)) return false;
       if (filterType === 'movie') return item.media_type === 'movie' && !item.is_anime;
       if (filterType === 'tv') return item.media_type === 'tv' && !item.is_anime;
       if (filterType === 'anime') {
@@ -1418,9 +1537,12 @@
     mainEl.replaceChildren(createLoadingState('Loading stream & details...'));
 
     const preferredAudio = getAnimeAudio();
-    const res = await fetch(
-      `/api/watch/${encodeURIComponent(route.mediaType)}/${encodeURIComponent(route.tmdbId)}?season=${route.season}&episode=${route.episode}&audio=${encodeURIComponent(preferredAudio)}`
-    );
+    const res = route.mediaType === 'anime'
+      ? await fetch(`/api/anime/${encodeURIComponent(route.anilistId)}/watch?episode=${route.episode}&audio=${encodeURIComponent(preferredAudio)}`)
+      : await fetch(
+          `/api/watch/${encodeURIComponent(route.mediaType)}/${encodeURIComponent(route.tmdbId)}?season=${route.season}&episode=${route.episode}&audio=${encodeURIComponent(preferredAudio)}`
+        );
+    if (!res.ok) throw new Error('Could not load watch details');
     const data = await res.json();
     if (reqId !== routeRequestId) return;
 
@@ -1430,23 +1552,28 @@
     let currentAudio = data.animeAudio === 'dub' ? 'dub' : 'sub';
 
     const currentItem = {
-      id: Number(route.tmdbId),
+      id: Number(isAnime ? route.anilistId : route.tmdbId),
+      ...(isAnime ? { anilistId: Number(route.anilistId) } : {}),
       title: titleText,
       poster_path: details.poster_path || null,
       poster: details.poster_path || null,
       media_type: data.mediaType,
       is_anime: isAnime,
+      isAdult: Boolean(details.isAdult),
+      format: details.format || '',
       vote_average: details.vote_average || null,
       season: data.season,
       episode: data.episode,
     };
 
     // Save Continue Watching
-    const cwList = readLocalArray('streamhub_continue_watching').filter(
-      (x) => String(x.id) !== String(currentItem.id) || x.media_type !== currentItem.media_type
-    );
-    cwList.unshift({ ...currentItem, watched_at: Date.now() });
-    writeLocalArray('streamhub_continue_watching', cwList.slice(0, 20));
+    if (appPreferences.rememberContinueWatching) {
+      const cwList = readLocalArray('streamhub_continue_watching').filter(
+        (x) => String(x.id) !== String(currentItem.id) || x.media_type !== currentItem.media_type
+      );
+      cwList.unshift({ ...currentItem, watched_at: Date.now() });
+      writeLocalArray('streamhub_continue_watching', cwList.slice(0, 20));
+    }
 
     const wrapper = el('div', 'max-w-[1500px] mx-auto py-1 animate-fade-in');
 
@@ -1491,8 +1618,8 @@
       const matchedEntry = findAniListEntry({
         anilistId: data.animeMeta?.anilistId || null,
         title: titleText,
-        originalTitle: details.original_title || details.original_name || '',
-        year: (details.release_date || details.first_air_date || '').slice(0, 4),
+        originalTitle: details.titleRomaji || details.original_title || details.original_name || '',
+        year: String(details.startDate?.year || (details.release_date || details.first_air_date || '').slice(0, 4)),
         mediaType: data.mediaType,
       });
 
@@ -1502,16 +1629,16 @@
       const selector = createAniListStatusSelector({
         initialEntry: matchedEntry,
         getMeta: () => ({
-          tmdbId: Number(route.tmdbId),
+          tmdbId: isAnime ? null : Number(route.tmdbId),
           mediaType: data.mediaType,
           title: titleText,
-          originalTitle: details.original_title || details.original_name || '',
-          year: (details.release_date || details.first_air_date || '').slice(0, 4),
+          originalTitle: details.titleRomaji || details.original_title || details.original_name || '',
+          year: details.startDate?.year || (details.release_date || details.first_air_date || '').slice(0, 4),
           anilistId: data.animeMeta?.anilistId || matchedEntry?.anilistId || null,
           season: data.season,
           episode: data.episode,
-          progress: data.mediaType === 'tv' ? (data.animeMeta?.episodeNumber || data.episode) : 1,
-          totalEpisodes: data.mediaType === 'movie' ? 1 : (matchedEntry?.episodes || null),
+          progress: data.mediaType === 'tv' ? data.episode : 1,
+          totalEpisodes: data.mediaType === 'movie' ? 1 : (details.episodes || matchedEntry?.episodes || null),
         }),
       });
       anilistWrap.append(alTag, selector.node);
@@ -1541,18 +1668,13 @@
     }
     if (data.mediaType === 'tv') {
       const b = el('span', 'px-2.5 py-1 rounded-full font-bold bg-rose-600/20 text-rose-400 border border-rose-500/30');
-      b.textContent = `Season ${data.season} • Episode ${data.episode}`;
+      b.textContent = isAnime ? `Episode ${data.episode}` : `Season ${data.season} • Episode ${data.episode}`;
       metaRow.appendChild(b);
     }
     if (isAnime) {
       const animePill = el('span', 'px-2.5 py-1 rounded-full font-extrabold uppercase tracking-wider bg-violet-500/20 text-violet-300 border border-violet-400/35 text-[11px]');
       animePill.textContent = data.mediaType === 'movie' ? 'Anime Movie' : 'Anime Series';
       metaRow.appendChild(animePill);
-      if (data.animeMeta && data.animeMeta.useAbsoluteEpisode && data.animeMeta.episodeNumber) {
-        const mappedPill = el('span', 'px-2.5 py-1 rounded-full font-medium bg-zinc-900/80 text-violet-200 border border-violet-500/25 text-[11px]');
-        mappedPill.textContent = `Ep #${data.animeMeta.episodeNumber}`;
-        metaRow.appendChild(mappedPill);
-      }
     }
     (details.genres || []).forEach((g) => {
       const b = el('span', 'hidden sm:inline-block px-2.5 py-1 rounded-full font-medium bg-white/5 text-zinc-400 border border-white/5 text-[11px]');
@@ -1572,10 +1694,10 @@
     const playerContainer = el('div', 'player-shell mx-auto relative bg-black rounded-2xl sm:rounded-3xl overflow-hidden shadow-[0_20px_60px_-15px_rgba(225,29,72,0.25)] border border-white/10 mb-4 transition-all duration-300');
 
     let activeServers = data.servers || [];
-    let activeServerIndex = 0;
+    let activeServerIndex = getPreferredServerIndex(activeServers);
 
     const iframe = el('iframe', 'absolute inset-0 w-full h-full border-0', {
-      src: (activeServers[0] || {}).url || '',
+      src: (activeServers[activeServerIndex] || {}).url || '',
       allowfullscreen: 'true',
       webkitallowfullscreen: 'true',
       referrerpolicy: 'origin',
@@ -1604,6 +1726,12 @@
           activeServerIndex = idx;
           iframe.src = srv.url;
           renderServerButtons();
+          const preferredServer = getServerProviderId(srv);
+          if (preferredServer && appPreferences.preferredServer !== preferredServer) {
+            saveAppPreferences({ preferredServer }).catch((err) => {
+              console.error('Could not save preferred streaming server:', err);
+            });
+          }
         });
         serverButtonsWrap.appendChild(btn);
       });
@@ -1632,7 +1760,7 @@
         dubBtn.className = `audio-toggle-btn ${currentAudio === 'dub' ? 'active-dub' : ''}`;
 
         activeServers = data.serversByAudio[currentAudio] || activeServers;
-        if (activeServerIndex >= activeServers.length) activeServerIndex = 0;
+        activeServerIndex = getPreferredServerIndex(activeServers);
         const chosen = activeServers[activeServerIndex];
         if (chosen) {
           iframe.src = chosen.url;
@@ -1686,17 +1814,68 @@
     // Pro-Tip Notice
     const tip = el('div', 'flex flex-wrap items-center gap-2 text-[11px] text-zinc-400 px-3 py-2 rounded-xl bg-zinc-900/60 border border-white/5 mb-8');
     if (isAnime) {
-      const hasMappedAnime = Boolean(data.animeMeta && data.animeMeta.anilistId);
-    tip.innerHTML = hasMappedAnime
-      ? '<span class="text-violet-400 font-bold">🎌 AniList SUB / DUB Ready:</span><span>Toggle <b>SUB</b> or <b>DUB</b> above anytime. If a dub isn\'t available on one server, try switching across <b>MegaPlay</b>, <b>Zokoanime</b>, <b>VidNest</b>, <b>AnimePahe</b>, <b>VidPlus</b>, <b>Megavid</b>, or <b>AniSrc</b>.</span>'
-      : '<span class="text-amber-400 font-bold">⚠️ Fallback Stream:</span><span>We couldn\'t match an AniList ID for this title, so standard TMDB servers are active. Try switching servers if audio options vary.</span>';
+      tip.innerHTML = '<span class="text-violet-400 font-bold">🎌 AniList SUB / DUB Ready:</span><span>Streaming uses this title\'s AniList ID. Toggle <b>SUB</b> or <b>DUB</b> above anytime; if a dub isn\'t available on one server, try another provider.</span>';
     } else {
       tip.innerHTML = '<span class="text-emerald-400 font-bold">🛡️ Anti-Ad Active:</span><span>Pop-up windows, ad trackers, and popunder scripts are blocked automatically. If a stream buffers, switch servers above or press <b>F11</b> for Fullscreen.</span>';
     }
     wrapper.appendChild(tip);
 
     // TV Season & Episode Selector
-    if (data.mediaType === 'tv' && details.seasons) {
+    if (isAnime && data.details.relations) {
+      const previousSeason = data.details.relations.find((relation) => relation.relationType === 'PREQUEL');
+      const nextSeason = data.details.relations.find((relation) => relation.relationType === 'SEQUEL');
+      if (previousSeason || nextSeason) {
+        const seasonSection = el('section', 'mb-6');
+        seasonSection.appendChild(createSectionHeading('Related Seasons', "Continue through this anime's AniList season sequence."));
+        const seasonNav = el('div', 'flex flex-wrap items-stretch justify-between gap-3');
+        const createSeasonLink = (relation, label, direction) => {
+          if (!relation) return null;
+          const link = el(
+            'a',
+            `inline-flex flex-col gap-1 px-4 py-2.5 rounded-xl glass-card border border-violet-400/30 text-violet-200 hover:text-white hover:bg-violet-500/20 text-xs font-bold transition ${direction === 'previous' ? 'mr-auto' : 'ml-auto'}`,
+            { href: `#/watch/anime/${encodeURIComponent(relation.id)}` }
+          );
+          const directionLabel = el('span');
+          directionLabel.textContent = label;
+          const seasonTitle = el('span', 'text-[10px] text-zinc-400 font-medium');
+          seasonTitle.textContent = relation.title;
+          link.append(directionLabel, seasonTitle);
+          return link;
+        };
+        const previousLink = createSeasonLink(previousSeason, 'Previous Season', 'previous');
+        const nextLink = createSeasonLink(nextSeason, 'Next Season', 'next');
+        if (previousLink) seasonNav.appendChild(previousLink);
+        if (nextLink) seasonNav.appendChild(nextLink);
+        seasonSection.appendChild(seasonNav);
+        wrapper.appendChild(seasonSection);
+      }
+    }
+
+    if (isAnime && data.mediaType === 'tv' && data.episodesList?.length > 0) {
+      const epCard = el('div', 'glass-card p-5 sm:p-6 rounded-2xl mb-8 shadow-glass');
+      const epTop = el('div', 'flex flex-wrap items-center justify-between gap-2 mb-4');
+      const epHeading = el('h2', 'text-lg font-display font-bold text-white flex items-center gap-2');
+      epHeading.append(el('span', 'w-1.5 h-5 bg-violet-500 rounded-full'), document.createTextNode('Episodes'));
+      const currentBadge = el('span', 'text-xs text-zinc-400 font-semibold');
+      currentBadge.textContent = `Episode ${data.episode} of ${data.episodesList.length}`;
+      epTop.append(epHeading, currentBadge);
+
+      const epGrid = el('div', 'episode-grid');
+      data.episodesList.forEach((ep) => {
+        const active = ep === data.episode;
+        const link = el(
+          'a',
+          `py-2.5 text-center rounded-xl text-xs font-bold transition duration-200 border ${
+            active ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white border-violet-400/50 shadow-glow-sm' : 'glass-pill text-zinc-300 hover:text-white hover:bg-zinc-800'
+          }`,
+          { href: `#/watch/anime/${encodeURIComponent(route.anilistId)}?episode=${ep}` }
+        );
+        link.textContent = `EP ${ep}`;
+        epGrid.appendChild(link);
+      });
+      epCard.append(epTop, epGrid);
+      wrapper.appendChild(epCard);
+    } else if (!isAnime && data.mediaType === 'tv' && details.seasons) {
       const epCard = el('div', 'glass-card p-5 sm:p-6 rounded-2xl mb-8 shadow-glass');
       const epTop = el('div', 'flex flex-wrap items-center justify-between gap-2 mb-4');
       const epHeading = el('h2', 'text-lg font-display font-bold text-white flex items-center gap-2');
@@ -1781,11 +1960,17 @@
 
     // Recommendations with infinite scroll
     const recSec = el('section', 'mb-10');
-    recSec.appendChild(createSectionHeading(`More like ${titleText}`, `Suggestions based on this ${data.mediaType === 'tv' ? 'series' : 'movie'}.`));
+    recSec.appendChild(createSectionHeading(
+      isAnime ? `More anime like ${titleText}` : `More like ${titleText}`,
+      `Suggestions based on this ${data.mediaType === 'tv' ? 'series' : 'movie'}.`
+    ));
     const recGrid = el('div', 'media-grid');
-    const recs = (data.recommendations || []).filter((r) => r.poster_path);
+    const recs = (data.recommendations || []).filter((r) => r.poster_path && (!isAnime || shouldShowAnime(r)));
     if (recs.length > 0) {
-      recs.forEach((item) => recGrid.appendChild(createMediaCard(item, { forcedType: data.mediaType, isAnime })));
+      recs.forEach((item) => recGrid.appendChild(createMediaCard(item, {
+        forcedType: isAnime ? item.media_type : data.mediaType,
+        isAnime,
+      })));
     } else {
       const emptyRec = el('p', 'col-span-full text-sm text-zinc-400');
       emptyRec.textContent = data.recommendationsError
@@ -1813,12 +1998,18 @@
       recRetry.classList.add('hidden');
       recStatus.textContent = 'Loading suggestions...';
       try {
-        const r = await fetch(`/api/recommendations/${encodeURIComponent(data.mediaType)}/${encodeURIComponent(route.tmdbId)}?page=${recPage + 1}`);
+        const recommendationUrl = isAnime
+          ? `/api/anime/${encodeURIComponent(route.anilistId)}/recommendations?page=${recPage + 1}`
+          : `/api/recommendations/${encodeURIComponent(data.mediaType)}/${encodeURIComponent(route.tmdbId)}?page=${recPage + 1}`;
+        const r = await fetch(recommendationUrl);
         if (!r.ok) throw new Error('Failed');
         const nextRec = await r.json();
         if (reqId !== routeRequestId) return;
-        (nextRec.results || []).filter((x) => x.poster_path).forEach((item) => {
-          recGrid.appendChild(createMediaCard(item, { forcedType: data.mediaType, isAnime }));
+        (nextRec.results || []).filter((x) => x.poster_path && (!isAnime || shouldShowAnime(x))).forEach((item) => {
+          recGrid.appendChild(createMediaCard(item, {
+            forcedType: isAnime ? item.media_type : data.mediaType,
+            isAnime,
+          }));
         });
         recPage += 1;
         recHasMore = Boolean(nextRec.has_more);
@@ -2155,39 +2346,9 @@
         posterUrl: media.coverImage,
         badgeLabel: badgeOverride || (isMovie ? 'Movie' : 'TV Series'),
         subtitleOverride,
-        onClick: async () => {
-          showToast({
-            icon: '🔎',
-            title: 'Opening in StreamHUB...',
-            message: `Checking "${media.title}" availability.`,
-            duration: 2500,
-          });
-          try {
-            const r = await fetch(
-              `/api/resolve-tmdb?title=${encodeURIComponent(media.title)}&romaji=${encodeURIComponent(media.titleRomaji || '')}&year=${encodeURIComponent(media.startDate?.year || media.seasonYear || '')}&format=${encodeURIComponent(media.format || 'TV')}`
-            );
-            if (r.ok) {
-              const resolved = await r.json();
-              if (resolved && resolved.found && resolved.id) {
-                const epQuery = !isMovie && episodeHint ? `?season=1&episode=${Math.max(1, episodeHint)}` : '';
-                window.location.hash = `#/watch/${encodeURIComponent(resolved.media_type)}/${encodeURIComponent(resolved.id)}${epQuery}`;
-                return;
-              }
-            }
-          } catch {
-            // Fallback below
-          }
-          if (media.siteUrl && window.streamHub && window.streamHub.openExternal) {
-            showToast({
-              icon: '📅',
-              title: 'Not yet streamable',
-              message: `"${media.title}" isn't released on TMDB yet — opening its AniList page.`,
-              duration: 4000,
-            });
-            window.streamHub.openExternal(media.siteUrl);
-          } else {
-            window.location.hash = `#/?type=anime&q=${encodeURIComponent(media.title)}`;
-          }
+        onClick: () => {
+          const episodeQuery = !isMovie && episodeHint ? `?episode=${Math.max(1, episodeHint)}` : '';
+          window.location.hash = `#/watch/anime/${encodeURIComponent(media.anilistId)}${episodeQuery}`;
         },
       }
     );
@@ -2306,7 +2467,8 @@
     const trackedIds = new Set(
       (anilistState.entries || []).map((e) => Number(e.anilistId))
     );
-    const passesMine = (media) => !onlyMine || trackedIds.has(Number(media.anilistId));
+    const passesMine = (media) =>
+      shouldShowAnime(media) && (!onlyMine || trackedIds.has(Number(media.anilistId)));
 
     const container = el('div', 'animate-fade-in');
 
@@ -2599,9 +2761,22 @@
 
     const adBtn = document.getElementById('adblock-btn');
     const adCount = document.getElementById('adblock-count');
+    const adController = document.getElementById('adblock-controller');
+    const adPanel = document.getElementById('adblock-panel');
+    const adPanelStatus = document.getElementById('adblock-panel-status');
+    const adBlockedCount = document.getElementById('adblock-blocked-count');
+    const adLastHost = document.getElementById('adblock-last-host');
+    const adToggleBtn = document.getElementById('adblock-toggle-btn');
+    const adResetBtn = document.getElementById('adblock-reset-btn');
+    const setAdPanelOpen = (isOpen) => {
+      if (!adPanel || !adBtn) return;
+      adPanel.classList.toggle('hidden', !isOpen);
+      adBtn.setAttribute('aria-expanded', String(isOpen));
+    };
     const syncAdBlockUi = (stats) => {
       if (!adBtn || !adCount || !stats) return;
       const isOn = Boolean(stats.enabled);
+      const blockedCount = Number(stats.blockedCount) || 0;
       adBtn.className = `flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold transition border shadow-sm active:scale-95 shrink-0 ${
         isOn
           ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 border-emerald-500/35'
@@ -2610,25 +2785,60 @@
       adCount.className = `px-1.5 py-0.2 text-[10px] font-extrabold rounded-full ${
         isOn ? 'bg-emerald-500/25 text-emerald-200' : 'bg-zinc-800 text-zinc-400'
       }`;
-      adCount.textContent = isOn ? (stats.blockedCount > 0 ? String(stats.blockedCount) : 'ON') : 'OFF';
-      adBtn.title = isOn
-        ? `Anti-Ad Shield ON (${stats.blockedCount} blocked) — click to pause`
-        : 'Anti-Ad Shield OFF — click to enable';
+      adCount.textContent = isOn ? (blockedCount > 0 ? String(blockedCount) : 'ON') : 'OFF';
+      adBtn.title = `Ad Blocker Controller — filters ${isOn ? 'on' : 'paused'}; ${blockedCount} blocked`;
+      adBtn.setAttribute('aria-label', `Ad Blocker Controller, filters ${isOn ? 'on' : 'paused'}, ${blockedCount} blocked`);
+      if (adPanelStatus) {
+        adPanelStatus.textContent = isOn ? 'Filter protection is on' : 'Filter protection is paused';
+        adPanelStatus.className = `mt-1 text-[11px] ${isOn ? 'text-emerald-300' : 'text-amber-300'}`;
+      }
+      if (adBlockedCount) adBlockedCount.textContent = blockedCount.toLocaleString();
+      if (adLastHost) adLastHost.textContent = stats.lastBlockedHost || 'None yet';
+      if (adToggleBtn) {
+        adToggleBtn.textContent = isOn ? 'Pause Filters' : 'Resume Filters';
+        adToggleBtn.setAttribute('aria-pressed', String(isOn));
+      }
+      if (adResetBtn) adResetBtn.disabled = blockedCount === 0;
     };
+
+    adBtn?.addEventListener('click', () => {
+      setAdPanelOpen(adPanel?.classList.contains('hidden'));
+    });
 
     if (window.streamHub) {
       if (adBtn && window.streamHub.getAdBlockStats) {
-        window.streamHub.getAdBlockStats().then(syncAdBlockUi);
+        window.streamHub.getAdBlockStats().then(syncAdBlockUi).catch((err) => {
+          console.error('Could not load ad blocker status:', err);
+        });
         window.streamHub.onAdBlockStats(syncAdBlockUi);
-        adBtn.addEventListener('click', async () => {
-          const next = await window.streamHub.toggleAdBlock();
-          syncAdBlockUi(next);
+        adToggleBtn?.addEventListener('click', async () => {
+          try {
+            syncAdBlockUi(await window.streamHub.toggleAdBlock());
+          } catch (err) {
+            console.error('Could not toggle ad blocker:', err);
+          }
+        });
+        adResetBtn?.addEventListener('click', async () => {
+          try {
+            syncAdBlockUi(await window.streamHub.resetAdBlockStats());
+          } catch (err) {
+            console.error('Could not reset ad blocker stats:', err);
+          }
         });
       }
       document.getElementById('tmdb-link-btn').addEventListener('click', () => {
         window.streamHub.openExternal('https://www.themoviedb.org/');
       });
     }
+    document.addEventListener('click', (e) => {
+      if (adController && !adController.contains(e.target)) setAdPanelOpen(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && adPanel && !adPanel.classList.contains('hidden')) {
+        setAdPanelOpen(false);
+        adBtn?.focus();
+      }
+    });
 
     // Search form & live suggestions
     document.getElementById('search-form').addEventListener('submit', (e) => {
@@ -2647,8 +2857,10 @@
     });
 
     let debounceTimer;
+    let searchRequestId = 0;
     searchInput.addEventListener('input', (e) => {
       const q = e.target.value.trim();
+      const requestId = ++searchRequestId;
       clearTimeout(debounceTimer);
       if (q.length < 2) {
         searchDropdown.classList.add('hidden');
@@ -2657,23 +2869,39 @@
         return;
       }
 
+      searchDropdown.classList.add('hidden');
       searchIcon.classList.add('hidden');
       searchSpinner.classList.remove('hidden');
 
       debounceTimer = setTimeout(async () => {
         try {
-          const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+          const searchRoute = parseRoute();
+          const animeSearch = searchRoute.name === 'home' && searchRoute.type === 'anime';
+          const r = await fetch(
+            animeSearch
+              ? `/api/anime/search?q=${encodeURIComponent(q)}&subtype=${encodeURIComponent(searchRoute.subtype || 'all')}&genre=${encodeURIComponent(searchRoute.genre)}`
+              : `/api/search?q=${encodeURIComponent(q)}&type=${encodeURIComponent(searchRoute.name === 'home' ? searchRoute.type : 'all')}&limit=14`
+          );
+          if (!r.ok) throw new Error('Search request failed');
           const data = await r.json();
+          if (requestId !== searchRequestId) return;
           searchDropdown.replaceChildren();
+          const visibleResults = (data.results || [])
+            .filter((item) => !(animeSearch || item.is_anime) || shouldShowAnime(item));
 
-          if (data.results && data.results.length > 0) {
-            data.results.forEach((item) => {
+          if (visibleResults.length > 0) {
+            visibleResults.slice(0, 14).forEach((item) => {
+              const itemIsAnime = animeSearch || item.is_anime;
               const row = el('a', 'flex items-center gap-3 p-2.5 hover:bg-rose-600/20 transition group', {
-                href: `#/watch/${encodeURIComponent(item.media_type)}/${encodeURIComponent(item.id)}`,
+                href: itemIsAnime
+                  ? `#/watch/anime/${encodeURIComponent(item.anilistId || item.id)}`
+                  : `#/watch/${encodeURIComponent(item.media_type)}/${encodeURIComponent(item.id)}`,
               });
               const thumb = el('div', 'w-10 h-14 bg-zinc-900 rounded-lg overflow-hidden shrink-0 border border-white/10');
-              if (item.poster_path) {
-                thumb.appendChild(el('img', 'w-full h-full object-cover', { src: `${TMDB_IMG_W92}${item.poster_path}`, alt: item.title }));
+              const poster = item.coverImage || item.poster_path;
+              if (poster) {
+                const posterSrc = /^https?:\/\//i.test(poster) ? poster : `${TMDB_IMG_W92}${poster}`;
+                thumb.appendChild(el('img', 'w-full h-full object-cover', { src: posterSrc, alt: item.title }));
               } else {
                 const ph = el('div', 'w-full h-full flex items-center justify-center text-zinc-600 text-[10px]');
                 ph.textContent = 'No Pic';
@@ -2683,8 +2911,8 @@
               const t = el('p', 'text-xs font-bold text-white group-hover:text-rose-400 truncate');
               t.textContent = item.title;
               const sub = el('div', 'flex items-center gap-2 text-[10px] text-zinc-400 mt-0.5');
-              const typeSpan = el('span', `uppercase font-extrabold ${item.is_anime ? 'text-violet-400' : 'text-rose-400'}`);
-              typeSpan.textContent = item.is_anime ? 'ANIME' : item.media_type;
+              const typeSpan = el('span', `uppercase font-extrabold ${itemIsAnime ? 'text-violet-400' : 'text-rose-400'}`);
+              typeSpan.textContent = itemIsAnime ? 'ANIME' : item.media_type;
               sub.appendChild(typeSpan);
               if (item.year) sub.appendChild(document.createTextNode(`• ${item.year}`));
               if (item.vote_average) {
@@ -2698,15 +2926,23 @@
             });
           } else {
             const noMatch = el('div', 'p-3 text-center text-xs text-zinc-400 font-medium');
-            noMatch.textContent = `No live matches found for "${q}"`;
+            noMatch.textContent = `No matches found for "${q}"`;
             searchDropdown.appendChild(noMatch);
           }
           searchDropdown.classList.remove('hidden');
         } catch (err) {
           console.error('Search error:', err);
+          if (requestId === searchRequestId) {
+            const errorMessage = el('div', 'p-3 text-center text-xs text-rose-300 font-medium');
+            errorMessage.textContent = 'Search is temporarily unavailable.';
+            searchDropdown.replaceChildren(errorMessage);
+            searchDropdown.classList.remove('hidden');
+          }
         } finally {
-          searchIcon.classList.remove('hidden');
-          searchSpinner.classList.add('hidden');
+          if (requestId === searchRequestId) {
+            searchIcon.classList.remove('hidden');
+            searchSpinner.classList.add('hidden');
+          }
         }
       }, 300);
     });
@@ -2721,9 +2957,110 @@
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+      const settingsModal = document.getElementById('settings-modal');
+      if (e.key === '/'
+        && (!settingsModal || settingsModal.classList.contains('hidden'))
+        && document.activeElement.tagName !== 'INPUT'
+        && document.activeElement.tagName !== 'TEXTAREA') {
         e.preventDefault();
         searchInput.focus();
+      }
+    });
+  }
+
+  function initSettings() {
+    const openBtn = document.getElementById('settings-btn');
+    const modal = document.getElementById('settings-modal');
+    const form = document.getElementById('settings-form');
+    const closeBtn = document.getElementById('settings-close-btn');
+    const cancelBtn = document.getElementById('settings-cancel-btn');
+    const saveBtn = document.getElementById('settings-save-btn');
+    const errorEl = document.getElementById('settings-error');
+    if (!openBtn || !modal || !form) return;
+
+    const controls = {
+      animeAudio: document.getElementById('settings-anime-audio'),
+      preferredServer: document.getElementById('settings-preferred-server'),
+      rememberContinueWatching: document.getElementById('settings-remember-progress'),
+      showAdultAnime: document.getElementById('settings-show-adult'),
+      includeAnimeExtras: document.getElementById('settings-include-extras'),
+      defaultAnimeSection: document.getElementById('settings-anime-section'),
+      cardDensity: document.getElementById('settings-card-density'),
+      accentColor: document.getElementById('settings-accent-color'),
+      reduceMotion: document.getElementById('settings-reduce-motion'),
+    };
+
+    const close = () => {
+      modal.classList.add('hidden');
+      openBtn.setAttribute('aria-expanded', 'false');
+      openBtn.focus();
+    };
+    const populate = () => {
+      Object.entries(controls).forEach(([key, control]) => {
+        if (!control) return;
+        if (control.type === 'checkbox') control.checked = Boolean(appPreferences[key]);
+        else control.value = appPreferences[key];
+      });
+    };
+
+    openBtn.setAttribute('aria-expanded', 'false');
+    openBtn.setAttribute('aria-controls', 'settings-modal');
+    openBtn.addEventListener('click', () => {
+      populate();
+      if (errorEl) {
+        errorEl.textContent = '';
+        errorEl.classList.add('hidden');
+      }
+      modal.classList.remove('hidden');
+      openBtn.setAttribute('aria-expanded', 'true');
+      controls.animeAudio?.focus();
+    });
+    closeBtn?.addEventListener('click', close);
+    cancelBtn?.addEventListener('click', close);
+    modal.addEventListener('click', (event) => {
+      if (event.target === modal) close();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !modal.classList.contains('hidden')) close();
+    });
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const previous = appPreferences;
+      const requested = normalizePreferences(Object.fromEntries(
+        Object.entries(controls).map(([key, control]) => [
+          key,
+          control?.type === 'checkbox' ? control.checked : control?.value,
+        ])
+      ));
+      if (saveBtn) saveBtn.disabled = true;
+      if (errorEl) errorEl.classList.add('hidden');
+      try {
+        await saveAppPreferences(requested);
+        close();
+        const route = parseRoute();
+        const animeSettingsChanged = previous.showAdultAnime !== requested.showAdultAnime
+          || previous.includeAnimeExtras !== requested.includeAnimeExtras
+          || previous.defaultAnimeSection !== requested.defaultAnimeSection;
+        const refreshDiscovery = route.name === 'home'
+          && (previous.rememberContinueWatching !== requested.rememberContinueWatching
+            || (route.type === 'anime' && animeSettingsChanged)
+            || (route.type === 'all' && Boolean(route.query) && animeSettingsChanged))
+          || (route.name === 'calendar' && animeSettingsChanged);
+        if (refreshDiscovery) await handleRouteChange();
+        showToast({
+          icon: '⚙️',
+          title: 'Settings saved',
+          message: 'Your preferences have been updated.',
+          duration: 2600,
+        });
+      } catch (err) {
+        if (errorEl) {
+          errorEl.textContent = `Could not save settings: ${err.message || 'Unknown error.'}`;
+          errorEl.classList.remove('hidden');
+        }
+      } finally {
+        if (saveBtn) saveBtn.disabled = false;
       }
     });
   }
@@ -3136,7 +3473,9 @@
   window.addEventListener('storage', updateWatchlistCounter);
 
   window.addEventListener('DOMContentLoaded', async () => {
+    loadLocalPreferences();
     initHeader();
+    initSettings();
     initUpdater();
     initAniList();
     await hydrateLibraryFromDesktop();
