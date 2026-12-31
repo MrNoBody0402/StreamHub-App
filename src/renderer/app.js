@@ -157,6 +157,8 @@
     cardDensity: 'comfortable',
     accentColor: 'rose',
     reduceMotion: false,
+    seasonalThemesEnabled: true,
+    seasonalTheme: 'auto',
   };
   let appPreferences = { ...DEFAULT_PREFERENCES };
 
@@ -176,6 +178,10 @@
       cardDensity: prefs.cardDensity === 'compact' ? 'compact' : 'comfortable',
       accentColor: ['rose', 'violet', 'sky'].includes(prefs.accentColor) ? prefs.accentColor : 'rose',
       reduceMotion: prefs.reduceMotion === true,
+      seasonalThemesEnabled: prefs.seasonalThemesEnabled !== false,
+      seasonalTheme: ['auto', 'valentine', 'halloween', 'christmas'].includes(prefs.seasonalTheme)
+        ? prefs.seasonalTheme
+        : 'auto',
     };
   }
 
@@ -197,7 +203,56 @@
     document.documentElement.dataset.accent = appPreferences.accentColor;
     document.documentElement.dataset.cardDensity = appPreferences.cardDensity;
     document.documentElement.dataset.reduceMotion = String(appPreferences.reduceMotion);
+    updateSeasonalThemeAndClock();
   }
+
+  const SEASONAL_THEMES = {
+    1: { id: 'valentine', label: 'Valentine’s Month', icon: '❤️' },
+    9: { id: 'halloween', label: 'Halloween Month', icon: '🎃' },
+    11: { id: 'christmas', label: 'Christmas Month', icon: '🎄' },
+  };
+  let seasonalClockEl = null;
+
+  function updateSeasonalThemeAndClock() {
+    const root = document.documentElement;
+    if (!appPreferences.seasonalThemesEnabled) {
+      root.removeAttribute('data-season');
+      seasonalClockEl?.remove();
+      seasonalClockEl = null;
+      return;
+    }
+
+    const now = new Date();
+    const season = appPreferences.seasonalTheme === 'auto'
+      ? SEASONAL_THEMES[now.getMonth()]
+      : Object.values(SEASONAL_THEMES).find(({ id }) => id === appPreferences.seasonalTheme);
+    if (season) root.dataset.season = season.id;
+    else root.removeAttribute('data-season');
+
+    if (!seasonalClockEl) {
+      seasonalClockEl = document.createElement('div');
+      seasonalClockEl.id = 'seasonal-clock-pill';
+      seasonalClockEl.className = 'seasonal-clock-pill';
+      document.body.appendChild(seasonalClockEl);
+    }
+
+    const dateStr = now.toLocaleDateString(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+    const timeStr = now.toLocaleTimeString(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    seasonalClockEl.textContent = season
+      ? `${season.icon} ${season.label} · ${dateStr} · ${timeStr}`
+      : `${dateStr} · ${timeStr}`;
+  }
+
+  setInterval(updateSeasonalThemeAndClock, 1000);
 
   async function saveAppPreferences(partial) {
     const next = normalizePreferences({ ...appPreferences, ...partial });
@@ -2988,6 +3043,8 @@
       cardDensity: document.getElementById('settings-card-density'),
       accentColor: document.getElementById('settings-accent-color'),
       reduceMotion: document.getElementById('settings-reduce-motion'),
+      seasonalThemesEnabled: document.getElementById('settings-seasonal-themes'),
+      seasonalTheme: document.getElementById('settings-seasonal-theme'),
     };
 
     const close = () => {
@@ -3001,7 +3058,16 @@
         if (control.type === 'checkbox') control.checked = Boolean(appPreferences[key]);
         else control.value = appPreferences[key];
       });
+      if (controls.seasonalTheme) {
+        controls.seasonalTheme.disabled = !appPreferences.seasonalThemesEnabled;
+      }
     };
+
+    controls.seasonalThemesEnabled?.addEventListener('change', () => {
+      if (controls.seasonalTheme) {
+        controls.seasonalTheme.disabled = !controls.seasonalThemesEnabled.checked;
+      }
+    });
 
     openBtn.setAttribute('aria-expanded', 'false');
     openBtn.setAttribute('aria-controls', 'settings-modal');

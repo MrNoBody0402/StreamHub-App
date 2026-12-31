@@ -301,9 +301,69 @@ html[data-accent='sky'] {
 }
 
 body {
+  isolation: isolate;
   background:
     radial-gradient(ellipse at 50% -18%, rgba(var(--theme-accent-rgb), 0.16), transparent 48rem),
     linear-gradient(180deg, #0b0c11 0%, #08090d 45%, #07080c 100%);
+}
+
+/* Noticeable Flowing Live Wallpaper */
+body::before {
+  content: "";
+  position: fixed;
+  inset: -40%;
+  z-index: -2;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 20% 25%, rgba(var(--theme-accent-rgb), 0.42), transparent 32%),
+    radial-gradient(circle at 80% 25%, rgba(249, 115, 22, 0.28), transparent 30%),
+    radial-gradient(circle at 60% 78%, rgba(99, 102, 241, 0.30), transparent 34%),
+    radial-gradient(circle at 25% 75%, rgba(14, 165, 233, 0.20), transparent 32%);
+  filter: blur(42px) saturate(1.25);
+  transform-origin: center;
+  animation: liveWallpaperFlow 10s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+/* Clearly moving diagonal shimmer + dot grid */
+body::after {
+  content: "";
+  position: fixed;
+  inset: -25%;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    linear-gradient(
+      120deg,
+      transparent 35%,
+      rgba(var(--theme-accent-rgb), 0.14) 50%,
+      transparent 65%
+    ),
+    radial-gradient(rgba(255, 255, 255, 0.08) 1.25px, transparent 1.25px);
+  background-size: 200% 200%, 34px 34px;
+  animation: liveWallpaperSweep 12s linear infinite;
+  will-change: background-position;
+}
+
+@keyframes liveWallpaperFlow {
+  0% {
+    transform: translate3d(-10%, -6%, 0) scale(1) rotate(-4deg);
+  }
+  50% {
+    transform: translate3d(6%, 8%, 0) scale(1.12) rotate(4deg);
+  }
+  100% {
+    transform: translate3d(12%, -5%, 0) scale(1.06) rotate(-2deg);
+  }
+}
+
+@keyframes liveWallpaperSweep {
+  0% {
+    background-position: 0% 50%, 0px 0px;
+  }
+  100% {
+    background-position: 200% 50%, 68px 68px;
+  }
 }
 
 .glass-nav {
@@ -652,4 +712,68 @@ textarea:focus-visible {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+html[data-season='valentine'] {
+  --theme-accent-rgb: 244, 63, 94;
+  --theme-accent-color: #fb7185;
+  --theme-accent-deep: #be123c;
+}
+
+html[data-season='valentine'] body::before {
+  background:
+    radial-gradient(circle at 22% 24%, rgba(244, 63, 94, 0.48), transparent 34%),
+    radial-gradient(circle at 78% 28%, rgba(236, 72, 153, 0.36), transparent 32%),
+    radial-gradient(circle at 55% 80%, rgba(190, 18, 60, 0.34), transparent 36%),
+    radial-gradient(circle at 20% 78%, rgba(251, 113, 133, 0.24), transparent 30%);
+}
+
+html[data-season='halloween'] {
+  --theme-accent-rgb: 249, 115, 22;
+  --theme-accent-color: #fb923c;
+  --theme-accent-deep: #c2410c;
+}
+
+html[data-season='halloween'] body::before {
+  background:
+    radial-gradient(circle at 20% 25%, rgba(249, 115, 22, 0.44), transparent 34%),
+    radial-gradient(circle at 80% 22%, rgba(126, 34, 206, 0.42), transparent 36%),
+    radial-gradient(circle at 58% 82%, rgba(88, 28, 135, 0.38), transparent 36%),
+    radial-gradient(circle at 28% 76%, rgba(234, 88, 12, 0.26), transparent 32%);
+}
+
+html[data-season='christmas'] {
+  --theme-accent-rgb: 225, 29, 72;
+  --theme-accent-color: #f43f5e;
+  --theme-accent-deep: #9f1239;
+}
+
+html[data-season='christmas'] body::before {
+  background:
+    radial-gradient(circle at 20% 25%, rgba(220, 38, 38, 0.42), transparent 34%),
+    radial-gradient(circle at 80% 25%, rgba(16, 185, 129, 0.36), transparent 34%),
+    radial-gradient(circle at 60% 80%, rgba(245, 158, 11, 0.26), transparent 32%),
+    radial-gradient(circle at 25% 78%, rgba(5, 150, 105, 0.3), transparent 34%);
+}
+
+.seasonal-clock-pill {
+  position: fixed;
+  bottom: 14px;
+  left: 16px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 9999px;
+  background: rgba(13, 15, 21, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(var(--theme-accent-rgb), 0.35);
+  color: #e4e4e7;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.7);
 }

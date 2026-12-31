@@ -499,6 +499,10 @@ function registerIpcHandlers() {
       cardDensity: state.cardDensity === 'compact' ? 'compact' : 'comfortable',
       accentColor: ['rose', 'violet', 'sky'].includes(state.accentColor) ? state.accentColor : 'rose',
       reduceMotion: state.reduceMotion === true,
+      seasonalThemesEnabled: state.seasonalThemesEnabled !== false,
+      seasonalTheme: ['auto', 'valentine', 'halloween', 'christmas'].includes(state.seasonalTheme)
+        ? state.seasonalTheme
+        : 'auto',
     };
   });
 
@@ -524,6 +528,12 @@ function registerIpcHandlers() {
     }
     if (['rose', 'violet', 'sky'].includes(payload.accentColor)) next.accentColor = payload.accentColor;
     if (typeof payload.reduceMotion === 'boolean') next.reduceMotion = payload.reduceMotion;
+    if (typeof payload.seasonalThemesEnabled === 'boolean') {
+      next.seasonalThemesEnabled = payload.seasonalThemesEnabled;
+    }
+    if (['auto', 'valentine', 'halloween', 'christmas'].includes(payload.seasonalTheme)) {
+      next.seasonalTheme = payload.seasonalTheme;
+    }
     writePersistedState(next);
     return true;
   });

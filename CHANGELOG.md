@@ -1,5 +1,11 @@
 # Changelog
 
+## StreamHUB 1.2.6
+
+### Added
+- Month-long Valentine’s, Halloween, and Christmas wallpaper themes, with automatic calendar selection or manual theme choice in Settings.
+- Seasonal theme enable/disable control and a live date/time badge.
+
 ## StreamHUB 1.2.2
 
 ### Changed

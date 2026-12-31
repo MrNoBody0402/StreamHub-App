@@ -12,10 +12,15 @@ Standalone Electron desktop application for **StreamHUB** — browse live-action
 ## Output Executables (`dist/`)
 
 After building, you'll find:
-- `dist/StreamHUB-1.2.5-Portable.exe` — Double-click to run directly with zero installation.
-- `dist/StreamHUB-1.2.5-Setup.exe` — Windows installer (adds Desktop & Start Menu shortcuts).
+- `dist/StreamHUB-1.2.6-Portable.exe` — Double-click to run directly with zero installation.
+- `dist/StreamHUB-1.2.6-Setup.exe` — Windows installer (adds Desktop & Start Menu shortcuts).
 
 ## Patch Notes
+
+### StreamHUB v1.2.6
+
+- **Seasonal holiday themes:** Enable or disable Valentine’s, Halloween, and Christmas month-long wallpaper themes; choose automatic calendar switching or select a theme manually, with a live date and time badge.
+- **Appearance settings:** Added seasonal theme controls to the Settings panel and persisted the selection across desktop app restarts.
 
 ### StreamHUB v1.2.5
 
