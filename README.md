@@ -12,10 +12,13 @@ Standalone Electron desktop application for **StreamHUB** — browse live-action
 ## Output Executables (`dist/`)
 
 After building, you'll find:
-- `dist/StreamHUB-1.2.7-Portable.exe` — Double-click to run directly with zero installation.
-- `dist/StreamHUB-1.2.7-Setup.exe` — Windows installer (adds Desktop & Start Menu shortcuts).
+- `dist/StreamHUB-1.2.8-Setup.exe` — Windows installer (adds Desktop & Start Menu shortcuts).
 
 ## Patch Notes
+
+### StreamHUB v1.2.8
+
+- **Windows installer-only distribution:** Only the Setup.exe is built and released. Existing portable copies need to migrate to the installed version.
 
 ### StreamHUB v1.2.7
 
@@ -46,6 +49,6 @@ npm start
 # Rebuild CSS only
 npm run build:css
 
-# Build Windows portable .exe & installer
+# Build Windows setup installer
 npm run build:win
 ```

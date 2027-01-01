@@ -1,5 +1,10 @@
 # Changelog
 
+## StreamHUB 1.2.8
+
+### Changed
+- Windows distribution now builds and publishes the Setup installer only; the portable executable is discontinued.
+
 ## StreamHUB 1.2.7
 
 ### Added
