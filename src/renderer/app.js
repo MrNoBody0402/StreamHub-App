@@ -166,7 +166,7 @@
     const prefs = candidate && typeof candidate === 'object' ? candidate : {};
     return {
       animeAudio: prefs.animeAudio === 'dub' ? 'dub' : 'sub',
-      preferredServer: ['auto', 'vidsrc', '2embed', 'vidlink', 'megaplay', 'zokoanime', 'vidnest', 'animepahe', 'anisrc'].includes(prefs.preferredServer)
+      preferredServer: ['auto', 'vidsrc', '2embed', 'vidlink', 'embedmaster', 'bingeapi', 'megaplay', 'zokoanime', 'vidnest', 'animepahe', 'anisrc'].includes(prefs.preferredServer)
         ? prefs.preferredServer
         : 'auto',
       rememberContinueWatching: prefs.rememberContinueWatching !== false,
@@ -284,6 +284,8 @@
     if (source.includes('vidsrc')) return 'vidsrc';
     if (source.includes('2embed')) return '2embed';
     if (source.includes('vidlink')) return 'vidlink';
+    if (source.includes('embedmaster')) return 'embedmaster';
+    if (source.includes('bingeapi')) return 'bingeapi';
     if (source.includes('megaplay')) return 'megaplay';
     if (source.includes('zokoanime')) return 'zokoanime';
     if (source.includes('vidnest')) return 'vidnest';

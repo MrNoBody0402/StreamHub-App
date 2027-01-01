@@ -1,5 +1,11 @@
 # Changelog
 
+## StreamHUB 1.2.7
+
+### Added
+- Added 2 server providers for movies and TV series.
+- **Anime catalog filtering:** Manga is excluded from anime discovery, search, recommendations, and release calendar entries; adult anime remains available.
+
 ## StreamHUB 1.2.6
 
 ### Added

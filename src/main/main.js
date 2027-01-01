@@ -487,7 +487,7 @@ function registerIpcHandlers() {
     const state = readPersistedState();
     return {
       animeAudio: state.animeAudio === 'dub' ? 'dub' : 'sub',
-      preferredServer: ['vidsrc', '2embed', 'vidlink', 'megaplay', 'zokoanime', 'vidnest', 'animepahe', 'anisrc'].includes(state.preferredServer)
+      preferredServer: ['vidsrc', '2embed', 'vidlink', 'embedmaster', 'bingeapi', 'megaplay', 'zokoanime', 'vidnest', 'animepahe', 'anisrc'].includes(state.preferredServer)
         ? state.preferredServer
         : 'auto',
       rememberContinueWatching: state.rememberContinueWatching !== false,
@@ -512,7 +512,7 @@ function registerIpcHandlers() {
     if (payload.animeAudio === 'sub' || payload.animeAudio === 'dub') {
       next.animeAudio = payload.animeAudio;
     }
-    if (['auto', 'vidsrc', '2embed', 'vidlink', 'megaplay', 'zokoanime', 'vidnest', 'animepahe', 'anisrc'].includes(payload.preferredServer)) {
+    if (['auto', 'vidsrc', '2embed', 'vidlink', 'embedmaster', 'bingeapi', 'megaplay', 'zokoanime', 'vidnest', 'animepahe', 'anisrc'].includes(payload.preferredServer)) {
       next.preferredServer = payload.preferredServer;
     }
     if (typeof payload.rememberContinueWatching === 'boolean') {

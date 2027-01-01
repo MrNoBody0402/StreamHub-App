@@ -12,10 +12,15 @@ Standalone Electron desktop application for **StreamHUB** — browse live-action
 ## Output Executables (`dist/`)
 
 After building, you'll find:
-- `dist/StreamHUB-1.2.6-Portable.exe` — Double-click to run directly with zero installation.
-- `dist/StreamHUB-1.2.6-Setup.exe` — Windows installer (adds Desktop & Start Menu shortcuts).
+- `dist/StreamHUB-1.2.7-Portable.exe` — Double-click to run directly with zero installation.
+- `dist/StreamHUB-1.2.7-Setup.exe` — Windows installer (adds Desktop & Start Menu shortcuts).
 
 ## Patch Notes
+
+### StreamHUB v1.2.7
+
+- Added 2 server providers for movies and TV series.
+- **Anime catalog filtering:** Manga is excluded from anime discovery, search, recommendations, and release calendar entries; adult anime remains available.
 
 ### StreamHUB v1.2.6
 

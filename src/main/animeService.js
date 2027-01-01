@@ -1,4 +1,5 @@
 const ANILIST_URL = 'https://graphql.anilist.co';
+const ANIME_FORMATS = new Set(['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA']);
 const ANIME_FILTERS = {
   action: { genres: ['Action'] },
   adventure: { genres: ['Adventure'] },
@@ -15,6 +16,14 @@ const ANIME_FILTERS = {
   sports: { genres: ['Sports'] },
   supernatural: { genres: ['Supernatural'] },
 };
+
+function isAnimeMedia(media) {
+  return Boolean(
+    media?.id &&
+    (!media.type || media.type === 'ANIME') &&
+    (!media.format || ANIME_FORMATS.has(media.format))
+  );
+}
 
 async function requestAniList(query, variables = {}) {
   const controller = new AbortController();
@@ -46,7 +55,7 @@ async function requestAniList(query, variables = {}) {
 }
 
 function mapAnimeMedia(media) {
-  if (!media || !media.id) return null;
+  if (!isAnimeMedia(media)) return null;
   const title = media.title?.english || media.title?.romaji || media.title?.native || 'Untitled';
   const mediaType = media.format === 'MOVIE' ? 'movie' : 'tv';
   const startDate = media.startDate?.year
@@ -265,9 +274,9 @@ async function getAnimeDetails(anilistId) {
   `;
   const data = await requestAniList(query, { id });
   const media = data?.Media;
-  if (!media) return null;
+  if (!isAnimeMedia(media)) return null;
   const relations = (media.relations?.edges || [])
-    .filter((edge) => ['SEQUEL', 'PREQUEL'].includes(edge.relationType) && edge.node?.type === 'ANIME' && edge.node.id)
+    .filter((edge) => ['SEQUEL', 'PREQUEL'].includes(edge.relationType) && isAnimeMedia(edge.node))
     .map((edge) => ({
       relationType: edge.relationType,
       id: edge.node.id,
@@ -277,7 +286,7 @@ async function getAnimeDetails(anilistId) {
     }));
   const recommendations = (media.recommendations?.nodes || [])
     .map((node) => node.mediaRecommendation)
-    .filter((recommended) => recommended?.type === 'ANIME' && recommended.id !== media.id)
+    .filter((recommended) => isAnimeMedia(recommended) && recommended.id !== media.id)
     .map(mapAnimeMedia)
     .filter(Boolean);
   const relatedSeasons = relations.map((relation) => ({
@@ -337,7 +346,7 @@ async function getAnimeRecommendations(anilistId, page = 1) {
   if (!data?.Media) return null;
   const results = (data.Media.recommendations?.nodes || [])
     .map((node) => node.mediaRecommendation)
-    .filter((recommended) => recommended?.type === 'ANIME' && recommended.id !== id)
+    .filter((recommended) => isAnimeMedia(recommended) && recommended.id !== id)
     .map(mapAnimeMedia)
     .filter(Boolean);
   return {
@@ -457,7 +466,7 @@ const calendarCache = { data: null, timestamp: 0 };
 const CALENDAR_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 
 function mapCalendarMedia(m) {
-  if (!m || !m.id) return null;
+  if (!isAnimeMedia(m)) return null;
   return {
     anilistId: m.id,
     malId: m.idMal || null,
