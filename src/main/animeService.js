@@ -405,6 +405,11 @@ const ANIME_SERVER_TEMPLATES = [
     idType: 'anilist',
     buildUrl: ({ id, ep, mode }) => `https://vidnest.fun/anime/${id}/${ep}/${mode}`,
   },
+    {
+    label: 'StrmCX',
+    idType: 'anilist',
+    buildUrl: ({ id, ep, mode }) => `https://strm.cx/stream/anilist/${id}/${ep}/${mode}?autoplay=1&color=7c3aed`,
+  },
   {
     label: 'AnimePahe',
     idType: 'anilist',
@@ -414,6 +419,17 @@ const ANIME_SERVER_TEMPLATES = [
     label: 'AniSrc',
     idType: 'anilist',
     buildUrl: ({ id, ep, mode }) => `https://anisrc.ru/embed/${id}/${ep}/${mode}`,
+  },
+
+  {
+  label: 'VidPlus',
+  idType: 'anilist',
+  buildUrl: ({ id, ep, mode }) => `https://player.vidplus.to/embed/anime/${id}/${ep}?dub=${mode === 'dub'}`,
+},
+{
+    label: 'Anixo',
+    idType: 'anilist',
+    buildUrl: ({ id, ep, mode }) => `https://anixo.buzz/embed/ani/${id}/${ep}?track=${mode}`,
   },
 ];
 
