@@ -19,9 +19,21 @@ The dataset is attributed to [cedya77/anime-offline-database](https://github.com
 ## Output Executables (`dist/`)
 
 After building, you'll find:
-- `dist/StreamHUB-1.2.8-Setup.exe` — Windows installer (adds Desktop & Start Menu shortcuts).
+- `dist/StreamHUB-1.3.0-Setup.exe` — Windows installer (adds Desktop & Start Menu shortcuts).
+
+## Download
+
+[Download StreamHUB v1.3.0 for Windows](https://github.com/MrNoBody0402/StreamHub-App/releases/download/v1.3.0/StreamHUB-1.3.0-Setup.exe) · [Release notes and all downloads](https://github.com/MrNoBody0402/StreamHub-App/releases/tag/v1.3.0)
+
+The release includes the Setup installer only (no portable executable). Existing installed versions can use the in-app updater to download and launch the v1.3.0 Setup installer.
 
 ## Patch Notes
+
+### StreamHUB v1.3.0
+
+- Redesigned the app interface with a floating command-deck header, streamlined navigation, and updated genre shortcuts.
+- Refreshed the catalog layout and media cards to make better use of the app window.
+- Published the Windows Setup installer only; existing installed versions can update through the in-app updater.
 
 ### StreamHUB v1.2.8
 

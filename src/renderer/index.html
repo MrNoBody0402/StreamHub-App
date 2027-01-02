@@ -10,165 +10,161 @@
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
-<body class="bg-[#07080c] text-zinc-100 min-h-screen flex flex-col font-sans selection:bg-rose-500 selection:text-white antialiased relative overflow-x-hidden">
+<body class="bg-[#050608] text-zinc-100 min-h-screen flex flex-col font-sans selection:bg-rose-500 selection:text-white antialiased relative overflow-x-hidden">
 
-  <!-- Ambient Background Glow -->
-  <div class="fixed top-0 left-1/2 -translate-x-1/2 w-[min(90vw,780px)] h-[360px] bg-rose-600/10 blur-[150px] pointer-events-none -z-10 rounded-full animate-ambient-glow"></div>
+  <!-- Ambient Top Spotlight -->
+  <div class="fixed -top-24 left-1/2 -translate-x-1/2 w-[min(92vw,900px)] h-[380px] bg-rose-600/15 blur-[150px] pointer-events-none -z-10 rounded-full animate-ambient-glow"></div>
 
-  <!-- Glassmorphic App Header -->
-  <header class="sticky top-0 z-50 glass-nav shadow-glass">
-    <div id="primary-header-row" class="w-full max-w-[1800px] mx-auto px-3 sm:px-6 lg:px-8 2xl:px-12 py-3 flex flex-wrap items-center justify-between gap-3">
+  <!-- Floating Obsidian Command-Deck Header -->
+  <header class="sticky top-0 z-50 px-2.5 sm:px-5 pt-2.5 pointer-events-none">
+    <div class="pointer-events-auto max-w-[1840px] mx-auto rounded-2xl glass-nav border border-white/10 shadow-2xl overflow-visible">
+      <div id="primary-header-row" class="w-full px-3 sm:px-5 lg:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
 
-      <!-- Left: App History Controls & Branding -->
-      <div class="flex items-center gap-2.5 sm:gap-4">
-        <div class="flex items-center gap-1">
-          <button id="nav-back-btn" type="button" title="Back" class="p-2 rounded-xl glass-pill text-zinc-300 hover:text-white disabled:opacity-35 disabled:pointer-events-none transition" aria-label="Go back">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7" />
-            </svg>
-          </button>
-          <button id="nav-forward-btn" type="button" title="Forward" class="hidden sm:inline-flex p-2 rounded-xl glass-pill text-zinc-300 hover:text-white disabled:opacity-35 disabled:pointer-events-none transition" aria-label="Go forward">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
-        </div>
-
-        <a href="#/" class="app-brand group flex items-center gap-2.5 active:scale-95 transition transform duration-200" title="StreamHUB Home">
-          <img src="/assets/icon.png" alt="" class="app-brand-mark w-10 h-10 rounded-xl object-cover group-hover:scale-[1.04] transition duration-300" />
-          <span class="flex flex-col leading-none">
-            <span class="font-display text-lg font-black tracking-tight text-white">Stream<span class="text-rose-400">HUB</span></span>
-            <span class="mt-1 text-[9px] font-bold uppercase tracking-[0.2em] text-zinc-500">Your next story</span>
-          </span>
-        </a>
-      </div>
-
-      <!-- Center Navigation -->
-      <nav aria-label="Main navigation" class="primary-nav order-3 md:order-2 w-full md:w-auto flex items-center gap-1 overflow-x-auto no-scrollbar pt-1 md:pt-0">
-        <a href="#/" data-nav="all" class="nav-type-link border border-transparent px-2 sm:px-3 py-2 rounded-lg text-sm font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">Explore</a>
-        <a href="#/?type=movie" data-nav="movie" class="nav-type-link border border-transparent px-2 sm:px-3 py-2 rounded-lg text-sm font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">Movies</a>
-        <a href="#/?type=tv" data-nav="tv" class="nav-type-link border border-transparent px-2 sm:px-3 py-2 rounded-lg text-sm font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap">TV Series</a>
-        <a href="#/?type=anime" data-nav="anime" class="nav-type-link border border-transparent px-2 sm:px-3 py-2 rounded-lg text-sm font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap flex items-center gap-1">
-          <span>Anime</span>
-        </a>
-        <a href="#/calendar" data-nav="calendar" class="nav-type-link border border-transparent px-2 sm:px-3 py-2 rounded-lg text-sm font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition whitespace-nowrap flex items-center gap-1.5">
-          <span>Release Calendar</span>
-        </a>
-      </nav>
-
-      <!-- Right: Update Alert, Watchlist, Anti-Ad Shield, Search -->
-      <div class="header-tools order-2 md:order-3 flex items-center gap-2 sm:gap-2.5 flex-grow sm:flex-grow-0 justify-end">
-        <button id="update-available-btn" type="button" title="New update available — view patch notes" class="hidden update-pill-pulse flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-violet-500/20 text-violet-200 hover:bg-violet-500/30 text-xs font-bold transition border border-violet-400/50 shadow-sm active:scale-95 shrink-0">
-          <span>🚀</span>
-          <span id="update-pill-label" class="hidden xl:inline">Update</span>
-        </button>
-
-        <div id="adblock-controller" class="relative shrink-0">
-          <button id="adblock-btn" type="button" title="Open Ad Blocker Controller" aria-controls="adblock-panel" aria-expanded="false" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 text-xs font-bold transition border border-emerald-500/35 shadow-sm active:scale-95 shrink-0">
-            <span>🛡️</span>
-            <span class="hidden lg:inline">Anti-Ad</span>
-            <span id="adblock-count" class="px-1.5 py-0.2 text-[10px] font-extrabold rounded-full bg-emerald-500/25 text-emerald-200">ON</span>
-          </button>
-          <section id="adblock-panel" class="hidden absolute right-0 top-full mt-2 w-72 max-w-[calc(100vw-1.5rem)] glass-dropdown rounded-2xl p-4 shadow-2xl border border-white/10 z-[80]" aria-labelledby="adblock-panel-title">
-            <div class="flex items-start justify-between gap-3">
-              <div>
-                <h2 id="adblock-panel-title" class="text-sm font-bold text-white">Ad Blocker Controller</h2>
-                <p id="adblock-panel-status" class="mt-1 text-[11px] text-emerald-300">Protection is on</p>
-              </div>
-              <span class="text-lg" aria-hidden="true">🛡️</span>
-            </div>
-            <div class="mt-3 rounded-xl bg-black/20 border border-white/5 p-3 text-[11px] text-zinc-300">
-              <p><span id="adblock-blocked-count" class="font-bold text-white">0</span> ad requests or pop-ups blocked</p>
-              <p class="mt-1 text-zinc-400">Last blocked host: <span id="adblock-last-host" class="text-zinc-200">None yet</span></p>
-            </div>
-            <p class="mt-3 text-[10px] leading-relaxed text-zinc-500">Pausing filter lists does not disable StreamHUB's safety rules for pop-up windows and external navigation.</p>
-            <div class="mt-3 flex items-center gap-2">
-              <button id="adblock-toggle-btn" type="button" class="flex-1 px-3 py-2 rounded-lg bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25 text-xs font-bold border border-emerald-400/20 transition">Pause Filters</button>
-              <button id="adblock-reset-btn" type="button" class="px-3 py-2 rounded-lg bg-white/5 text-zinc-300 hover:bg-white/10 disabled:opacity-40 disabled:pointer-events-none text-xs font-bold border border-white/10 transition">Reset Count</button>
-            </div>
-          </section>
-        </div>
-
-        <button id="settings-btn" type="button" title="Open Settings" aria-haspopup="dialog" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-zinc-900/80 text-zinc-300 hover:text-white hover:bg-zinc-800 text-xs font-bold transition border border-white/10 active:scale-95 shrink-0">
-          <span aria-hidden="true">⚙️</span>
-          <span class="hidden lg:inline">Settings</span>
-        </button>
-
-        <a href="#/watchlist" class="relative group flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 text-xs font-bold text-zinc-200 hover:text-white transition border border-white/10 hover:border-rose-500/40 shadow-sm active:scale-95 shrink-0">
-          <span class="text-rose-500 group-hover:scale-110 transition transform">❤️</span>
-          <span class="hidden sm:inline">Watchlist</span>
-          <span id="nav-watchlist-count" class="hidden px-1.5 py-0.2 text-[10px] font-extrabold rounded-full bg-rose-600 text-white shadow-sm">0</span>
-        </a>
-
-        <form id="search-form" class="relative flex items-center gap-1.5 flex-grow sm:flex-grow-0 min-w-0">
-          <div class="relative w-full sm:w-52 md:w-64 lg:w-72 xl:w-80">
-            <input
-              type="text"
-              id="search-input"
-              placeholder="Search titles..."
-              autocomplete="off"
-              class="search-input-focus bg-zinc-900/90 text-white pl-9 pr-8 py-2 rounded-xl border border-white/10 focus:outline-none w-full text-xs font-medium placeholder-zinc-500 transition-all duration-300"
-            />
-            <div class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">
-              <svg id="search-icon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        <!-- Left: History Controls & Brand Lockup -->
+        <div class="flex items-center gap-2.5 sm:gap-3.5">
+          <div class="flex items-center gap-1 p-1 rounded-xl bg-white/5 border border-white/5">
+            <button id="nav-back-btn" type="button" title="Back" class="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:pointer-events-none transition" aria-label="Go back">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7" />
               </svg>
-              <svg id="search-spinner" class="w-3.5 h-3.5 text-rose-500 animate-spin-fast hidden" fill="none" viewBox="0 0 24 24">
-                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
-                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+            </button>
+            <button id="nav-forward-btn" type="button" title="Forward" class="hidden sm:inline-flex p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:pointer-events-none transition" aria-label="Go forward">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
               </svg>
-            </div>
-            <span class="hidden lg:flex absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[9px] font-mono text-zinc-500 bg-zinc-800/80 rounded border border-white/5 pointer-events-none">/</span>
-            <div id="search-dropdown" class="hidden absolute left-0 right-0 top-full mt-2 glass-dropdown rounded-2xl shadow-2xl overflow-hidden z-50 max-h-[380px] overflow-y-auto divide-y divide-white/5"></div>
+            </button>
           </div>
 
-          <button type="submit" id="search-btn" class="bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-bold px-3.5 py-2 rounded-xl text-xs transition duration-200 active:scale-95 shadow-glow-sm shrink-0">
-            Search
-          </button>
-        </form>
-      </div>
-    </div>
+          <a href="#/" class="app-brand group flex items-center gap-2.5 active:scale-95 transition transform duration-200" title="StreamHUB Home">
+            <img src="/assets/icon.png" alt="" class="app-brand-mark w-9 h-9 rounded-xl object-cover group-hover:scale-105 transition duration-300" />
+            <span class="flex flex-col leading-none">
+              <span class="font-display text-lg font-black tracking-tight text-white">STREAM<span class="text-rose-400">HUB</span></span>
+              <span class="mt-0.5 text-[9px] font-bold uppercase tracking-[0.22em] text-zinc-500">Cinema · TV · Anime</span>
+            </span>
+          </a>
+        </div>
 
-    <!-- Scrollable Genre Shortcuts -->
-    <div class="border-t border-white/5 bg-zinc-950/50 backdrop-blur-md">
-      <div id="genre-bar" aria-label="Browse by genre" class="w-full max-w-[1800px] mx-auto px-3 sm:px-6 lg:px-8 2xl:px-12 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar text-xs font-semibold">
-        <span class="text-[11px] font-bold text-zinc-400 uppercase tracking-wider shrink-0 mr-1">Genres</span>
+        <!-- Center Navigation Dock -->
+        <nav aria-label="Main navigation" class="primary-nav order-3 md:order-2 w-full md:w-auto flex items-center gap-1 overflow-x-auto no-scrollbar">
+          <a href="#/" data-nav="all" class="nav-type-link border border-transparent px-3 py-1.5 rounded-full text-xs font-bold tracking-wide text-zinc-300 hover:text-white transition whitespace-nowrap">Explore</a>
+          <a href="#/?type=movie" data-nav="movie" class="nav-type-link border border-transparent px-3 py-1.5 rounded-full text-xs font-bold tracking-wide text-zinc-300 hover:text-white transition whitespace-nowrap">Movies</a>
+          <a href="#/?type=tv" data-nav="tv" class="nav-type-link border border-transparent px-3 py-1.5 rounded-full text-xs font-bold tracking-wide text-zinc-300 hover:text-white transition whitespace-nowrap">Series</a>
+          <a href="#/?type=anime" data-nav="anime" class="nav-type-link border border-transparent px-3 py-1.5 rounded-full text-xs font-bold tracking-wide text-zinc-300 hover:text-white transition whitespace-nowrap flex items-center gap-1">
+            <span>Anime</span>
+          </a>
+          <a href="#/calendar" data-nav="calendar" class="nav-type-link border border-transparent px-3 py-1.5 rounded-full text-xs font-bold tracking-wide text-zinc-300 hover:text-white transition whitespace-nowrap flex items-center gap-1.5">
+            <span>Calendar</span>
+          </a>
+        </nav>
+
+        <!-- Right Tools: Search + Compact Control Cluster -->
+        <div class="header-tools order-2 md:order-3 flex items-center gap-2 flex-grow sm:flex-grow-0 justify-end">
+          <form id="search-form" class="relative flex items-center gap-1.5 flex-grow sm:flex-grow-0 min-w-0">
+            <div class="relative w-full sm:w-48 md:w-56 lg:w-64 xl:w-72">
+              <input
+                type="text"
+                id="search-input"
+                placeholder="Search movies, series, anime..."
+                autocomplete="off"
+                class="search-input-focus bg-zinc-900/90 text-white pl-9 pr-8 py-2 rounded-full border border-white/10 focus:outline-none w-full text-xs font-medium placeholder-zinc-500 transition-all duration-300"
+              />
+              <div class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">
+                <svg id="search-icon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                <svg id="search-spinner" class="w-3.5 h-3.5 text-rose-500 animate-spin-fast hidden" fill="none" viewBox="0 0 24 24">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
+                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                </svg>
+              </div>
+              <span class="hidden lg:flex absolute right-3 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[9px] font-mono text-zinc-500 bg-white/5 rounded border border-white/10 pointer-events-none">/</span>
+              <div id="search-dropdown" class="hidden absolute left-0 right-0 top-full mt-2 glass-dropdown rounded-2xl shadow-2xl overflow-hidden z-50 max-h-[380px] overflow-y-auto divide-y divide-white/5"></div>
+            </div>
+
+            <button type="submit" id="search-btn" class="text-white font-bold px-3.5 py-2 rounded-full text-xs transition duration-200 active:scale-95 shrink-0">
+              Go
+            </button>
+          </form>
+
+          <button id="update-available-btn" type="button" title="New update available — view patch notes" class="hidden update-pill-pulse flex items-center gap-1.5 px-2.5 py-2 rounded-full bg-violet-500/20 text-violet-200 hover:bg-violet-500/30 text-xs font-bold transition border border-violet-400/50 active:scale-95 shrink-0">
+            <span>🚀</span>
+            <span id="update-pill-label" class="hidden xl:inline">Update</span>
+          </button>
+
+          <div id="adblock-controller" class="relative shrink-0">
+            <button id="adblock-btn" type="button" title="Open Ad Blocker Controller" aria-controls="adblock-panel" aria-expanded="false" class="flex items-center gap-1.5 px-2.5 py-2 rounded-full bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 text-xs font-bold transition border border-emerald-500/35 active:scale-95 shrink-0">
+              <span>🛡️</span>
+              <span id="adblock-count" class="px-1.5 py-0.2 text-[10px] font-extrabold rounded-full bg-emerald-500/25 text-emerald-200">ON</span>
+            </button>
+            <section id="adblock-panel" class="hidden absolute right-0 top-full mt-2 w-72 max-w-[calc(100vw-1.5rem)] glass-dropdown rounded-2xl p-4 shadow-2xl border border-white/10 z-[80]" aria-labelledby="adblock-panel-title">
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <h2 id="adblock-panel-title" class="text-sm font-bold text-white">Ad Blocker Controller</h2>
+                  <p id="adblock-panel-status" class="mt-1 text-[11px] text-emerald-300">Protection is on</p>
+                </div>
+                <span class="text-lg" aria-hidden="true">🛡️</span>
+              </div>
+              <div class="mt-3 rounded-xl bg-black/30 border border-white/5 p-3 text-[11px] text-zinc-300">
+                <p><span id="adblock-blocked-count" class="font-bold text-white">0</span> ad requests or pop-ups blocked</p>
+                <p class="mt-1 text-zinc-400">Last blocked host: <span id="adblock-last-host" class="text-zinc-200">None yet</span></p>
+              </div>
+              <p class="mt-3 text-[10px] leading-relaxed text-zinc-500">Pausing filter lists does not disable StreamHUB's safety rules for pop-up windows and external navigation.</p>
+              <div class="mt-3 flex items-center gap-2">
+                <button id="adblock-toggle-btn" type="button" class="flex-1 px-3 py-2 rounded-lg bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25 text-xs font-bold border border-emerald-400/20 transition">Pause Filters</button>
+                <button id="adblock-reset-btn" type="button" class="px-3 py-2 rounded-lg bg-white/5 text-zinc-300 hover:bg-white/10 disabled:opacity-40 disabled:pointer-events-none text-xs font-bold border border-white/10 transition">Reset Count</button>
+              </div>
+            </section>
+          </div>
+
+          <a href="#/watchlist" class="relative group flex items-center gap-1.5 px-3 py-2 rounded-full bg-white/5 hover:bg-white/10 text-xs font-bold text-zinc-200 hover:text-white transition border border-white/10 active:scale-95 shrink-0" title="Watchlist">
+            <span class="text-rose-400 group-hover:scale-110 transition transform">❤️</span>
+            <span class="hidden sm:inline">List</span>
+            <span id="nav-watchlist-count" class="hidden px-1.5 py-0.2 text-[10px] font-extrabold rounded-full bg-rose-600 text-white shadow-sm">0</span>
+          </a>
+
+          <button id="settings-btn" type="button" title="Open Settings" aria-haspopup="dialog" class="flex items-center justify-center w-9 h-9 rounded-full bg-white/5 text-zinc-300 hover:text-white hover:bg-white/10 text-xs font-bold transition border border-white/10 active:scale-95 shrink-0">
+            <span aria-hidden="true">⚙️</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Integrated Genre Ribbon -->
+      <div class="border-t border-white/5 bg-black/20 rounded-b-2xl">
+        <div id="genre-bar" aria-label="Browse by genre" class="w-full px-3 sm:px-5 lg:px-6 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar text-xs font-semibold">
+          <span class="text-[10px] font-extrabold text-zinc-500 uppercase tracking-[0.2em] shrink-0 mr-1">Genres</span>
+        </div>
       </div>
     </div>
   </header>
 
   <!-- Main Dynamic App Content -->
-  <main id="app-main" class="w-full max-w-[1800px] mx-auto px-3 sm:px-6 lg:px-8 2xl:px-12 py-5 sm:py-7 flex-grow"></main>
+  <main id="app-main" class="w-full max-w-[1840px] mx-auto px-3 sm:px-6 lg:px-8 2xl:px-12 py-6 flex-grow"></main>
 
-  <!-- Footer -->
-  <footer class="mt-auto border-t border-white/5 bg-zinc-950/70 backdrop-blur-xl">
-    <div class="w-full max-w-[1800px] mx-auto px-3 sm:px-6 lg:px-8 2xl:px-12 py-7">
+  <!-- Sleek Minimal Footer -->
+  <footer class="mt-auto border-t border-white/5 bg-black/40 backdrop-blur-xl">
+    <div class="w-full max-w-[1840px] mx-auto px-3 sm:px-6 lg:px-8 2xl:px-12 py-6">
       <div class="flex flex-col md:flex-row items-center justify-between gap-4 text-center md:text-left">
-        <div class="flex flex-col gap-1.5">
-          <div class="flex items-center justify-center md:justify-start gap-2">
-            <img src="/assets/icon_banner.png" alt="StreamHUB" class="w-36 h-auto" />
-          </div>
-          <p class="text-xs text-zinc-400 max-w-md">
-            Desktop streaming directory powered by TMDB. Browse popular movies, trending TV series, and cast profiles.
-          </p>
+        <div class="flex items-center gap-3">
+          <img src="/assets/icon_banner.png" alt="StreamHUB" class="w-32 h-auto opacity-90" />
+          <span class="hidden sm:inline text-zinc-700">|</span>
+          <p class="hidden sm:block text-xs text-zinc-500">Movies, TV series &amp; anime directory powered by TMDB &amp; AniList.</p>
         </div>
 
-        <div class="flex flex-wrap items-center justify-center gap-5 text-xs text-zinc-400 font-medium">
-          <a href="#/" class="hover:text-rose-400 transition">Explore</a>
-          <a href="#/?type=movie" class="hover:text-rose-400 transition">Movies</a>
-          <a href="#/?type=tv" class="hover:text-rose-400 transition">TV Series</a>
-          <a href="#/?type=anime" class="hover:text-violet-400 transition">Anime</a>
-          <a href="#/calendar" class="hover:text-sky-400 transition">Release Calendar</a>
-          <a href="#/watchlist" class="hover:text-rose-400 transition">Watchlist</a>
+        <div class="flex flex-wrap items-center justify-center gap-5 text-xs text-zinc-400 font-semibold">
+          <a href="#/" class="hover:text-white transition">Explore</a>
+          <a href="#/?type=movie" class="hover:text-white transition">Movies</a>
+          <a href="#/?type=tv" class="hover:text-white transition">Series</a>
+          <a href="#/?type=anime" class="hover:text-violet-300 transition">Anime</a>
+          <a href="#/calendar" class="hover:text-sky-300 transition">Calendar</a>
+          <a href="#/watchlist" class="hover:text-rose-300 transition">Watchlist</a>
         </div>
 
-        <div class="text-xs text-zinc-400 flex flex-col items-center md:items-end gap-1">
-          <div class="flex items-center gap-2.5">
-            <span>Data provided by <button id="tmdb-link-btn" type="button" class="text-rose-400 hover:underline font-semibold">TMDB API</button></span>
-            <span class="text-zinc-600">•</span>
-            <button id="check-updates-btn" type="button" class="text-violet-400 hover:text-violet-300 hover:underline font-semibold transition">Check for Updates</button>
-          </div>
-          <span class="text-[11px] text-zinc-500">StreamHUB Desktop App <span id="app-version-label">v1.0.0</span> · No files hosted locally</span>
+        <div class="text-[11px] text-zinc-500 flex items-center gap-2.5">
+          <button id="tmdb-link-btn" type="button" class="text-zinc-300 hover:text-white font-semibold transition">TMDB API</button>
+          <span class="text-zinc-700">•</span>
+          <button id="check-updates-btn" type="button" class="text-violet-400 hover:text-violet-300 font-semibold transition">Check Updates</button>
+          <span class="text-zinc-700">•</span>
+          <span id="app-version-label" class="font-mono text-zinc-400">v1.0.0</span>
         </div>
       </div>
     </div>
@@ -180,8 +176,8 @@
       <h3 class="font-display font-bold text-lg text-white mb-2">Clear Watchlist?</h3>
       <p class="text-xs text-zinc-300 leading-relaxed mb-5">Are you sure you want to remove all saved titles from your watchlist?</p>
       <div class="flex items-center justify-end gap-2.5">
-        <button id="confirm-cancel-btn" type="button" class="px-4 py-2 rounded-xl glass-pill text-xs font-bold text-zinc-300 hover:text-white">Cancel</button>
-        <button id="confirm-ok-btn" type="button" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white shadow-glow-sm">Clear All</button>
+        <button id="confirm-cancel-btn" type="button" class="px-4 py-2 rounded-full glass-pill text-xs font-bold text-zinc-300 hover:text-white">Cancel</button>
+        <button id="confirm-ok-btn" type="button" class="px-4 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white shadow-glow-sm">Clear All</button>
       </div>
     </div>
   </div>
@@ -194,7 +190,7 @@
           <h2 id="settings-modal-title" class="font-display font-bold text-xl text-white">Settings</h2>
           <p class="text-xs text-zinc-400 mt-1">Personalize playback, anime discovery, and appearance.</p>
         </div>
-        <button id="settings-close-btn" type="button" class="p-1.5 rounded-xl glass-pill text-zinc-400 hover:text-white transition" aria-label="Close settings">
+        <button id="settings-close-btn" type="button" class="p-1.5 rounded-full glass-pill text-zinc-400 hover:text-white transition" aria-label="Close settings">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
           </svg>
@@ -311,8 +307,8 @@
 
         <p id="settings-error" class="hidden mt-4 text-xs text-rose-300" role="alert"></p>
         <div class="flex items-center justify-end gap-2 pt-5 mt-5 border-t border-white/5">
-          <button id="settings-cancel-btn" type="button" class="px-4 py-2 rounded-xl glass-pill text-xs font-bold text-zinc-300 hover:text-white transition">Cancel</button>
-          <button id="settings-save-btn" type="submit" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white shadow-glow-sm transition">Save Settings</button>
+          <button id="settings-cancel-btn" type="button" class="px-4 py-2 rounded-full glass-pill text-xs font-bold text-zinc-300 hover:text-white transition">Cancel</button>
+          <button id="settings-save-btn" type="submit" class="px-5 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white shadow-glow-sm transition">Save Settings</button>
         </div>
       </form>
     </div>
@@ -321,7 +317,6 @@
   <!-- Update & Patch Notes Modal -->
   <div id="update-modal" class="hidden fixed inset-0 z-[110] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">
     <div class="glass-dropdown rounded-3xl p-6 sm:p-7 max-w-lg w-full shadow-2xl border border-white/10 max-h-[88vh] flex flex-col">
-      <!-- Modal Header -->
       <div class="flex items-start justify-between gap-3 mb-4">
         <div class="flex items-start gap-3">
           <div class="w-11 h-11 rounded-2xl bg-violet-500/20 border border-violet-400/40 flex items-center justify-center text-xl shrink-0">
@@ -332,14 +327,13 @@
             <p id="update-modal-subtitle" class="text-xs text-zinc-400 mt-0.5">Checking StreamHUB version status...</p>
           </div>
         </div>
-        <button id="update-close-btn" type="button" class="p-1.5 rounded-xl glass-pill text-zinc-400 hover:text-white transition" aria-label="Close update dialog">
+        <button id="update-close-btn" type="button" class="p-1.5 rounded-full glass-pill text-zinc-400 hover:text-white transition" aria-label="Close update dialog">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
       </div>
 
-      <!-- Version Comparison Badges -->
       <div id="update-version-row" class="hidden flex flex-wrap items-center gap-2 mb-4">
         <span id="update-current-badge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-zinc-800 text-zinc-300 border border-white/10">v1.0.0</span>
         <span class="text-zinc-500 text-xs font-bold">→</span>
@@ -347,10 +341,8 @@
         <span id="update-date-badge" class="hidden px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/5 text-zinc-400 border border-white/5 ml-auto"></span>
       </div>
 
-      <!-- Status Banner (Checking / Up to Date / Error / Downloaded) -->
       <div id="update-status-banner" class="hidden rounded-2xl p-3.5 text-xs mb-4 border flex items-center gap-2.5"></div>
 
-      <!-- Patch Notes Scroll Box -->
       <div id="update-notes-section" class="hidden flex-col min-h-0 mb-4">
         <div class="flex items-center gap-2 mb-2">
           <span class="w-1.5 h-4 bg-violet-500 rounded-full"></span>
@@ -359,7 +351,6 @@
         <div id="update-notes-body" class="patch-notes-content bg-zinc-950/75 border border-white/10 rounded-2xl p-4 overflow-y-auto max-h-[260px] text-xs text-zinc-300 leading-relaxed"></div>
       </div>
 
-      <!-- Download Progress Bar -->
       <div id="update-progress-wrap" class="hidden mb-4">
         <div class="flex items-center justify-between text-[11px] font-semibold text-zinc-300 mb-1.5">
           <span id="update-progress-label">Downloading update...</span>
@@ -370,17 +361,16 @@
         </div>
       </div>
 
-      <!-- Footer Actions -->
       <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/5">
         <div class="flex items-center gap-2">
-          <button id="update-skip-btn" type="button" class="hidden px-3 py-2 rounded-xl text-[11px] font-semibold text-zinc-400 hover:text-white hover:bg-white/5 transition">Skip Version</button>
-          <button id="update-github-btn" type="button" class="hidden px-3 py-2 rounded-xl text-[11px] font-semibold text-zinc-300 hover:text-white glass-pill transition">Release Page</button>
-          <button id="update-folder-btn" type="button" class="hidden px-3 py-2 rounded-xl text-[11px] font-semibold text-zinc-300 hover:text-white glass-pill transition">Show in Folder</button>
+          <button id="update-skip-btn" type="button" class="hidden px-3 py-2 rounded-full text-[11px] font-semibold text-zinc-400 hover:text-white hover:bg-white/5 transition">Skip Version</button>
+          <button id="update-github-btn" type="button" class="hidden px-3 py-2 rounded-full text-[11px] font-semibold text-zinc-300 hover:text-white glass-pill transition">Release Page</button>
+          <button id="update-folder-btn" type="button" class="hidden px-3 py-2 rounded-full text-[11px] font-semibold text-zinc-300 hover:text-white glass-pill transition">Show in Folder</button>
         </div>
 
         <div class="flex items-center gap-2 ml-auto">
-          <button id="update-later-btn" type="button" class="px-4 py-2 rounded-xl glass-pill text-xs font-bold text-zinc-300 hover:text-white transition">Close</button>
-          <button id="update-primary-btn" type="button" class="hidden px-4 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-rose-600 hover:from-violet-500 hover:to-rose-500 text-xs font-bold text-white shadow-glow-sm transition active:scale-95">Download Update</button>
+          <button id="update-later-btn" type="button" class="px-4 py-2 rounded-full glass-pill text-xs font-bold text-zinc-300 hover:text-white transition">Close</button>
+          <button id="update-primary-btn" type="button" class="hidden px-4 py-2 rounded-full bg-gradient-to-r from-violet-600 to-rose-600 hover:from-violet-500 hover:to-rose-500 text-xs font-bold text-white shadow-glow-sm transition active:scale-95">Download Update</button>
         </div>
       </div>
     </div>
@@ -399,7 +389,7 @@
             <p id="anilist-modal-subtitle" class="text-xs text-zinc-400 mt-0.5">Sync Watching, Planning &amp; Complete anime</p>
           </div>
         </div>
-        <button id="anilist-close-btn" type="button" class="p-1.5 rounded-xl glass-pill text-zinc-400 hover:text-white transition" aria-label="Close AniList dialog">
+        <button id="anilist-close-btn" type="button" class="p-1.5 rounded-full glass-pill text-zinc-400 hover:text-white transition" aria-label="Close AniList dialog">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
           </svg>
@@ -432,7 +422,7 @@
           </p>
         </div>
 
-        <button id="anilist-oauth-login-btn" type="button" class="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold text-xs uppercase tracking-wider shadow-lg transition active:scale-[0.98] flex items-center justify-center gap-2">
+        <button id="anilist-oauth-login-btn" type="button" class="w-full py-3 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold text-xs uppercase tracking-wider shadow-lg transition active:scale-[0.98] flex items-center justify-center gap-2">
           <span>Sign in with AniList</span>
         </button>
 
@@ -447,7 +437,7 @@
               placeholder="Paste your AniList Bearer token here..."
               class="w-full bg-zinc-900 text-white px-3 py-2 rounded-xl border border-white/10 focus:outline-none focus:border-sky-400 text-[11px] font-mono placeholder-zinc-500 resize-none"
             ></textarea>
-            <button id="anilist-token-login-btn" type="button" class="w-full py-2 rounded-xl glass-pill hover:bg-sky-500/20 hover:border-sky-400/50 text-sky-300 font-bold text-xs transition">
+            <button id="anilist-token-login-btn" type="button" class="w-full py-2 rounded-full glass-pill hover:bg-sky-500/20 hover:border-sky-400/50 text-sky-300 font-bold text-xs transition">
               Connect with Token
             </button>
           </div>
@@ -463,7 +453,7 @@
             <p id="anilist-user-name" class="font-display font-bold text-base text-white truncate">AniList User</p>
             <p id="anilist-user-stats" class="text-[11px] text-zinc-400 truncate">Synced with AniList</p>
           </div>
-          <button id="anilist-profile-btn" type="button" class="px-2.5 py-1.5 rounded-lg glass-pill text-[11px] font-semibold text-sky-300 hover:text-white shrink-0">Profile ↗</button>
+          <button id="anilist-profile-btn" type="button" class="px-2.5 py-1.5 rounded-full glass-pill text-[11px] font-semibold text-sky-300 hover:text-white shrink-0">Profile ↗</button>
         </div>
 
         <div class="grid grid-cols-3 gap-2">
@@ -482,10 +472,10 @@
         </div>
 
         <div class="flex items-center gap-2 pt-2 border-t border-white/5">
-          <button id="anilist-sync-btn" type="button" class="flex-grow py-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-bold text-xs transition">
+          <button id="anilist-sync-btn" type="button" class="flex-grow py-2.5 rounded-full bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-bold text-xs transition">
             ↻ Sync Now
           </button>
-          <button id="anilist-logout-btn" type="button" class="px-4 py-2.5 rounded-xl glass-pill hover:bg-rose-600/20 hover:border-rose-500/40 text-rose-300 font-bold text-xs transition">
+          <button id="anilist-logout-btn" type="button" class="px-4 py-2.5 rounded-full glass-pill hover:bg-rose-600/20 hover:border-rose-500/40 text-rose-300 font-bold text-xs transition">
             Sign Out
           </button>
         </div>
@@ -493,7 +483,7 @@
     </div>
   </div>
 
-  <!-- Non-intrusive Toast Notification (used for pushed updates during playback & quick feedback) -->
+  <!-- Non-intrusive Toast Notification -->
   <div id="app-toast" class="hidden fixed bottom-5 right-5 z-[120] max-w-sm w-[calc(100%-2.5rem)] glass-dropdown rounded-2xl p-4 shadow-2xl border border-violet-500/40 animate-fade-in">
     <div class="flex items-start gap-3">
       <span id="app-toast-icon" class="text-lg shrink-0">🚀</span>

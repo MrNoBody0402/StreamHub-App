@@ -1,5 +1,12 @@
 # Changelog
 
+## StreamHUB 1.3.0
+
+### Changed
+- Redesigned the discovery interface with a floating command-deck header, compact navigation, and refined genre shortcuts.
+- Refreshed the catalog layout and media cards to make better use of the available window.
+- Windows release remains installer-only; existing installed versions can download and install the Setup release through the in-app updater.
+
 ## StreamHUB 1.2.8
 
 ### Changed
