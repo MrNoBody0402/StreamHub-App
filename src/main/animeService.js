@@ -1,5 +1,15 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const readline = require('node:readline');
+
 const ANILIST_URL = 'https://graphql.anilist.co';
 const ANIME_FORMATS = new Set(['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA']);
+const OFFLINE_ANIME_DATABASE_PATH = path.join(__dirname, '..', '..', 'assets', 'anime-offline-database.jsonl');
+const OFFLINE_ANIME_PAGE_SIZE = 12;
+const animeCatalogCache = new Map();
+const animeCatalogRequests = new Map();
+const ANIME_CATALOG_CACHE_TTL_MS = 10 * 60 * 1000;
+let offlineAnimeCatalogPromise = null;
 const ANIME_FILTERS = {
   action: { genres: ['Action'] },
   adventure: { genres: ['Adventure'] },
@@ -25,6 +35,103 @@ function isAnimeMedia(media) {
   );
 }
 
+function getAniListId(sources = []) {
+  for (const source of sources) {
+    const match = String(source).match(/^https?:\/\/(?:www\.)?anilist\.co\/anime\/(\d+)/i);
+    if (match) return Number.parseInt(match[1], 10);
+  }
+  return null;
+}
+
+function mapOfflineAnime(record, anilistId) {
+  const score = Number(record.score?.arithmeticMean) || 0;
+  const year = Number(record.animeSeason?.year) || null;
+  const tags = Array.isArray(record.tags) ? record.tags : [];
+  const normalizedTags = new Set(tags.map((tag) => String(tag).toLowerCase()));
+  const myAnimeListSource = (record.sources || []).find((source) => /myanimelist\.net\/anime\/\d+/i.test(source));
+  const myAnimeListId = myAnimeListSource?.match(/myanimelist\.net\/anime\/(\d+)/i)?.[1];
+  return {
+    id: anilistId,
+    anilistId,
+    idMal: myAnimeListId ? Number.parseInt(myAnimeListId, 10) : null,
+    isAdult: normalizedTags.has('hentai') || normalizedTags.has('adult audience only'),
+    title: record.title || record.synonyms?.[0] || 'Untitled',
+    titleRomaji: '',
+    titleNative: '',
+    format: record.type,
+    media_type: record.type === 'MOVIE' ? 'movie' : 'tv',
+    is_anime: true,
+    episodes: record.episodes || null,
+    popularity: 0,
+    sourceCount: (record.sources || []).length,
+    averageScore: score ? score * 10 : 0,
+    vote_average: score ? Number(score.toFixed(1)) : null,
+    release_date: year ? String(year) : '',
+    year,
+    season: record.animeSeason?.season || null,
+    coverImage: record.picture || record.thumbnail || null,
+    bannerImage: null,
+    poster_path: record.picture || record.thumbnail || null,
+    tags,
+    synonyms: Array.isArray(record.synonyms) ? record.synonyms : [],
+  };
+}
+
+async function loadOfflineAnimeCatalog() {
+  const anime = [];
+  const lines = readline.createInterface({
+    input: fs.createReadStream(OFFLINE_ANIME_DATABASE_PATH, { encoding: 'utf8' }),
+    crlfDelay: Infinity,
+  });
+  let lineNumber = 0;
+  for await (const line of lines) {
+    lineNumber += 1;
+    if (!line.trim()) continue;
+    let record;
+    try {
+      record = JSON.parse(line);
+    } catch (error) {
+      throw new Error(`Invalid offline anime database record on line ${lineNumber}: ${error.message}`);
+    }
+    const anilistId = getAniListId(record.sources);
+    if (!anilistId || !ANIME_FORMATS.has(record.type)) continue;
+    anime.push(mapOfflineAnime(record, anilistId));
+  }
+  if (anime.length === 0) {
+    throw new Error('The offline anime database contains no AniList-linked TV series or movies.');
+  }
+  return anime;
+}
+
+function getOfflineAnimeCatalog() {
+  if (!offlineAnimeCatalogPromise) {
+    offlineAnimeCatalogPromise = loadOfflineAnimeCatalog().catch((error) => {
+      offlineAnimeCatalogPromise = null;
+      throw error;
+    });
+  }
+  return offlineAnimeCatalogPromise;
+}
+
+function normalizeAnimeTag(tag) {
+  return String(tag).toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function filterOfflineAnimeCatalog(anime, subtype, genre) {
+  const formatMap = {
+    all: ['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA'],
+    movie: ['MOVIE'],
+    tv: ['TV', 'TV_SHORT', 'OVA', 'ONA', 'SPECIAL'],
+  };
+  const formats = formatMap[subtype] || formatMap.all;
+  const filters = ANIME_FILTERS[String(genre).toLowerCase()] || {};
+  const requestedTags = [...(filters.genres || []), ...(filters.tags || [])].map(normalizeAnimeTag);
+  return anime.filter((item) =>
+    formats.includes(item.format) &&
+    (requestedTags.length === 0 || item.tags.some((tag) => requestedTags.includes(normalizeAnimeTag(tag))))
+  );
+}
+
 async function requestAniList(query, variables = {}) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
@@ -39,7 +146,9 @@ async function requestAniList(query, variables = {}) {
       signal: controller.signal,
     });
     if (!res.ok) {
-      throw new Error(`AniList HTTP ${res.status}`);
+      const error = new Error(`AniList HTTP ${res.status}`);
+      error.statusCode = res.status;
+      throw error;
     }
     const json = await res.json();
     if (Array.isArray(json.errors) && json.errors.length > 0) {
@@ -100,124 +209,89 @@ function mergeAdultMedia(regularMedia = [], adultMedia = [], sortBy = '') {
 
 async function getAnimeCatalog({ page = 1, subtype = 'all', genre = '' } = {}) {
   const safePage = Math.max(1, Number.parseInt(page, 10) || 1);
-  const formatMap = {
-    all: ['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA'],
-    movie: ['MOVIE'],
-    tv: ['TV', 'TV_SHORT', 'OVA', 'ONA', 'SPECIAL'],
-  };
-  const formats = formatMap[subtype] || null;
-  const filters = ANIME_FILTERS[String(genre).toLowerCase()] || {};
-  const query = `
-    fragment AnimeCardFields on Media {
-      id
-      isAdult
-      format
-      episodes
-      popularity
-      averageScore
-      startDate { year }
-      title { romaji english native }
-      coverImage { large medium }
-      bannerImage
-    }
-    query ($page: Int, $formats: [MediaFormat], $genres: [String], $tags: [String]) {
-      trending: Page(page: $page, perPage: 12) {
-        media(type: ANIME, isAdult: false, format_in: $formats, genre_in: $genres, tag_in: $tags, sort: [TRENDING_DESC, POPULARITY_DESC]) {
-          ...AnimeCardFields
-        }
-      }
-      trendingAdult: Page(page: $page, perPage: 12) {
-        media(type: ANIME, isAdult: true, format_in: $formats, genre_in: $genres, tag_in: $tags, sort: [TRENDING_DESC, POPULARITY_DESC]) {
-          ...AnimeCardFields
-        }
-      }
-      popular: Page(page: $page, perPage: 12) {
-        media(type: ANIME, isAdult: false, format_in: $formats, genre_in: $genres, tag_in: $tags, sort: POPULARITY_DESC) {
-          ...AnimeCardFields
-        }
-      }
-      popularAdult: Page(page: $page, perPage: 12) {
-        media(type: ANIME, isAdult: true, format_in: $formats, genre_in: $genres, tag_in: $tags, sort: POPULARITY_DESC) {
-          ...AnimeCardFields
-        }
-      }
-      topRated: Page(page: $page, perPage: 12) {
-        media(type: ANIME, isAdult: false, format_in: $formats, genre_in: $genres, tag_in: $tags, sort: [SCORE_DESC, POPULARITY_DESC]) {
-          ...AnimeCardFields
-        }
-      }
-      topRatedAdult: Page(page: $page, perPage: 12) {
-        media(type: ANIME, isAdult: true, format_in: $formats, genre_in: $genres, tag_in: $tags, sort: [SCORE_DESC, POPULARITY_DESC]) {
-          ...AnimeCardFields
-        }
-      }
-    }
-  `;
-  const data = await requestAniList(query, {
-    page: safePage,
-    formats,
-    genres: filters.genres || null,
-    tags: filters.tags || null,
+  const genreKey = String(genre).toLowerCase();
+  const subtypeKey = ['all', 'movie', 'tv'].includes(subtype) ? subtype : 'all';
+  const getCacheKey = (pageNumber) => `${pageNumber}:${subtypeKey}:${genreKey}`;
+  const cacheKey = getCacheKey(safePage);
+  const cached = animeCatalogCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.data;
+  if (cached) animeCatalogCache.delete(cacheKey);
+  const pendingRequest = animeCatalogRequests.get(cacheKey);
+  if (pendingRequest) return pendingRequest;
+
+  const request = getOfflineAnimeCatalog().then((catalog) => {
+    const items = filterOfflineAnimeCatalog(catalog, subtypeKey, genre);
+    const start = (safePage - 1) * OFFLINE_ANIME_PAGE_SIZE;
+    const end = start + OFFLINE_ANIME_PAGE_SIZE;
+    const pageByRanking = (compare) => {
+      const regular = items.filter((item) => !item.isAdult).sort(compare).slice(start, end);
+      const adult = items.filter((item) => item.isAdult).sort(compare).slice(start, end);
+      return mergeAdultMedia(regular, adult);
+    };
+    const compareRecent = (a, b) =>
+      (b.year || 0) - (a.year || 0) ||
+      (b.vote_average || 0) - (a.vote_average || 0) ||
+      a.title.localeCompare(b.title);
+    const compareCrossListed = (a, b) =>
+      b.sourceCount - a.sourceCount ||
+      (b.vote_average || 0) - (a.vote_average || 0) ||
+      a.title.localeCompare(b.title);
+    const compareScore = (a, b) =>
+      (b.vote_average || 0) - (a.vote_average || 0) ||
+      b.sourceCount - a.sourceCount ||
+      a.title.localeCompare(b.title);
+    const result = {
+      mode: 'anime',
+      typeFilter: 'anime',
+      subtype: subtypeKey,
+      catalogSource: 'offline',
+      trendingAnime: pageByRanking(compareRecent),
+      popularAnime: pageByRanking(compareCrossListed),
+      topAnime: pageByRanking(compareScore),
+      page: safePage,
+    };
+    animeCatalogCache.set(cacheKey, {
+      data: result,
+      expiresAt: Date.now() + ANIME_CATALOG_CACHE_TTL_MS,
+    });
+    return result;
   });
-  const mapPage = (regularPage, adultPage, sortBy) =>
-    mergeAdultMedia(regularPage?.media, adultPage?.media, sortBy).map(mapAnimeMedia).filter(Boolean);
-  return {
-    mode: 'anime',
-    typeFilter: 'anime',
-    subtype: formatMap[subtype] ? subtype : 'all',
-    trendingAnime: mapPage(data?.trending, data?.trendingAdult),
-    popularAnime: mapPage(data?.popular, data?.popularAdult, 'popularity'),
-    topAnime: mapPage(data?.topRated, data?.topRatedAdult, 'score'),
-    page: safePage,
-  };
+  animeCatalogRequests.set(cacheKey, request);
+  try {
+    return await request;
+  } finally {
+    animeCatalogRequests.delete(cacheKey);
+  }
 }
 
 async function searchAnime(search, { page = 1, subtype = 'all', genre = '' } = {}) {
   const cleanSearch = String(search || '').trim();
   if (cleanSearch.length < 2) return [];
-  const formatMap = {
-    all: ['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA'],
-    movie: ['MOVIE'],
-    tv: ['TV', 'TV_SHORT', 'OVA', 'ONA', 'SPECIAL'],
-  };
-  const formats = formatMap[subtype] || null;
-  const filters = ANIME_FILTERS[String(genre).toLowerCase()] || {};
-  const query = `
-    fragment AnimeSearchCardFields on Media {
-      id
-      isAdult
-      format
-      episodes
-      popularity
-      averageScore
-      startDate { year }
-      title { romaji english native }
-      coverImage { large medium }
-      bannerImage
-    }
-    query ($search: String, $page: Int, $formats: [MediaFormat], $genres: [String], $tags: [String]) {
-      regular: Page(page: $page, perPage: 15) {
-        media(search: $search, type: ANIME, isAdult: false, format_in: $formats, genre_in: $genres, tag_in: $tags, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
-          ...AnimeSearchCardFields
-        }
-      }
-      adult: Page(page: $page, perPage: 15) {
-        media(search: $search, type: ANIME, isAdult: true, format_in: $formats, genre_in: $genres, tag_in: $tags, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
-          ...AnimeSearchCardFields
-        }
-      }
-    }
-  `;
-  const data = await requestAniList(query, {
-    search: cleanSearch,
-    page: Math.max(1, Number.parseInt(page, 10) || 1),
-    formats,
-    genres: filters.genres || null,
-    tags: filters.tags || null,
+  const safePage = Math.max(1, Number.parseInt(page, 10) || 1);
+  const items = filterOfflineAnimeCatalog(
+    await getOfflineAnimeCatalog(),
+    subtype,
+    genre
+  );
+  const query = cleanSearch.toLowerCase();
+  const matches = items.filter((item) =>
+    item.title.toLowerCase().includes(query) ||
+    item.synonyms.some((synonym) => synonym.toLowerCase().includes(query))
+  );
+  matches.sort((a, b) => {
+    const rank = (item) => {
+      const title = item.title.toLowerCase();
+      return title === query ? 0 : title.startsWith(query) ? 1 : 2;
+    };
+    return rank(a) - rank(b) ||
+      (b.vote_average || 0) - (a.vote_average || 0) ||
+      a.title.localeCompare(b.title);
   });
-  return mergeAdultMedia(data?.regular?.media, data?.adult?.media)
-    .map(mapAnimeMedia)
-    .filter(Boolean);
+  const start = (safePage - 1) * 15;
+  return mergeAdultMedia(
+    matches.filter((item) => !item.isAdult).slice(start, start + 15),
+    matches.filter((item) => item.isAdult).slice(start, start + 15)
+  );
 }
 
 async function getAnimeDetails(anilistId) {
@@ -404,6 +478,16 @@ const ANIME_SERVER_TEMPLATES = [
     idType: 'anilist',
     buildUrl: ({ id, ep, mode }) => `https://megaplay.buzz/stream/ani/${id}/${ep}/${mode}`,
   },
+    {
+    label: 'BeamCube',
+    idType: 'anilist',
+    buildUrl: ({ id, ep }) => `https://embed.beamcube.top/embed/anime/${id}/${ep}`,
+  },
+  {
+    label: 'AniPM',
+    idType: 'anilist',
+    buildUrl: ({ id, ep, mode }) => `https://ani.pm/embed/ani/${id}/${ep}/${mode}`,
+  },
   {
     label: 'Zokoanime',
     idType: 'anilist',
@@ -414,7 +498,7 @@ const ANIME_SERVER_TEMPLATES = [
     idType: 'anilist',
     buildUrl: ({ id, ep, mode }) => `https://vidnest.fun/anime/${id}/${ep}/${mode}`,
   },
-    {
+  {
     label: 'StrmCX',
     idType: 'anilist',
     buildUrl: ({ id, ep, mode }) => `https://strm.cx/stream/anilist/${id}/${ep}/${mode}?autoplay=1&color=7c3aed`,
@@ -429,16 +513,15 @@ const ANIME_SERVER_TEMPLATES = [
     idType: 'anilist',
     buildUrl: ({ id, ep, mode }) => `https://anisrc.ru/embed/${id}/${ep}/${mode}`,
   },
-
   {
-  label: 'VidPlus',
-  idType: 'anilist',
-  buildUrl: ({ id, ep, mode }) => `https://player.vidplus.to/embed/anime/${id}/${ep}?dub=${mode === 'dub'}`,
-},
-{
     label: 'Anixo',
     idType: 'anilist',
     buildUrl: ({ id, ep, mode }) => `https://anixo.buzz/embed/ani/${id}/${ep}?track=${mode}`,
+  },
+    {
+    label: 'VidPlus',
+    idType: 'anilist',
+    buildUrl: ({ id, ep, mode }) => `https://player.vidplus.to/embed/anime/${id}/${ep}?dub=${mode === 'dub'}`,
   },
 ];
 

@@ -1131,7 +1131,10 @@
           : await fetch(
             `/api/home?q=${encodeURIComponent(route.query)}&genre=${encodeURIComponent(route.genre)}&type=${encodeURIComponent(route.type)}&subtype=${encodeURIComponent(route.subtype || 'all')}&page=1`
           );
-    if (res && !res.ok) throw new Error('Could not load catalog data');
+    if (res && !res.ok) {
+      const errorData = await res.json();
+      throw new Error(errorData.error || 'Could not load catalog data');
+    }
     const data = res ? await res.json() : {};
     if (reqId !== routeRequestId) return;
 
@@ -1142,6 +1145,11 @@
       const h2 = el('h2', 'text-xl sm:text-2xl font-display font-bold text-white flex items-center gap-2.5');
       h2.append(el('span', `w-1.5 h-6 ${isAnimeTab ? 'bg-violet-500' : 'bg-rose-500'} rounded-full shadow-glow-sm`), document.createTextNode(`Search Results for "${data.query}"`));
       header.appendChild(h2);
+      if (isAnimeTab) {
+        const catalogNotice = el('p', 'w-full text-[10px] text-zinc-500');
+        catalogNotice.textContent = 'Anime catalog data: cedya77/anime-offline-database and manami-project (ODbL/DbCL). Artwork and playback require internet.';
+        header.appendChild(catalogNotice);
+      }
 
       const results = (data.searchResults || data.results || [])
         .filter((item) => item.poster_path && (!item.is_anime || shouldShowAnime(item)));
@@ -1233,6 +1241,9 @@
       animeHeaderBar.append(titleWrap, filterPills);
       container.appendChild(animeHeaderBar);
       container.appendChild(buildAniListAccountBar(route));
+      const catalogNotice = el('p', 'mb-5 text-[10px] text-zinc-500');
+      catalogNotice.textContent = 'Anime catalog data: cedya77/anime-offline-database and manami-project (ODbL/DbCL). Artwork and playback require internet.';
+      container.appendChild(catalogNotice);
 
       if (route.subtype === 'mylist') {
         renderMyAniListSection(container, route);
@@ -1274,25 +1285,26 @@
     };
 
     if (data.mode === 'anime') {
+      const isOfflineCatalog = data.catalogSource === 'offline';
       const animeSections = [
         {
           key: 'trending',
-          title: 'Trending anime',
-          description: 'Trending titles on AniList.',
+          title: isOfflineCatalog ? 'Recently released anime' : 'Trending anime',
+          description: isOfflineCatalog ? 'Recent seasons from the bundled anime catalog.' : 'Trending titles on AniList.',
           items: data.trendingAnime,
           setGrid: (grid) => { trendingAnimeGrid = grid; },
         },
         {
           key: 'popular',
-          title: 'Popular anime',
-          description: 'Popular titles on AniList.',
+          title: isOfflineCatalog ? 'Widely cross-referenced anime' : 'Popular anime',
+          description: isOfflineCatalog ? 'Titles matched across the most catalog sources.' : 'Popular titles on AniList.',
           items: data.popularAnime,
           setGrid: (grid) => { popularAnimeGrid = grid; },
         },
         {
           key: 'topRated',
           title: 'Top-rated anime',
-          description: 'Highest-scoring titles on AniList.',
+          description: isOfflineCatalog ? 'Highest-scored titles in the bundled anime catalog.' : 'Highest-scoring titles on AniList.',
           items: data.topAnime,
           setGrid: (grid) => { topAnimeGrid = grid; },
         },
@@ -1367,27 +1379,36 @@
       { type: 'button' }
     );
     const loadLabel = el('span');
-    loadLabel.textContent = isAnimeTab ? 'Show More Anime' : 'Show More Titles';
+    const moreLabel = isAnimeTab ? 'Show More Anime' : 'Show More Titles';
+    loadLabel.textContent = moreLabel;
     const spinner = el('span', `hidden w-4 h-4 border-2 ${isAnimeTab ? 'border-violet-500' : 'border-rose-500'} border-t-transparent rounded-full animate-spin`);
     loadBtn.append(loadLabel, spinner);
-    loadWrap.appendChild(loadBtn);
+    const loadStatus = el('span', 'text-xs text-amber-300');
+    loadStatus.setAttribute('role', 'status');
+    loadWrap.append(loadBtn, loadStatus);
     container.appendChild(loadWrap);
 
     const loadNextPage = async () => {
       if (isLoading || !hasMore) return;
       isLoading = true;
       spinner.classList.remove('hidden');
-      currentPage += 1;
+      loadStatus.textContent = '';
+      loadLabel.textContent = moreLabel;
+      const nextPage = currentPage + 1;
 
       try {
         const nextRes = isAnimeTab
-          ? await fetch(`/api/anime/catalog?page=${currentPage}&subtype=${encodeURIComponent(route.subtype || 'all')}&genre=${encodeURIComponent(route.genre)}`)
+          ? await fetch(`/api/anime/catalog?page=${nextPage}&subtype=${encodeURIComponent(route.subtype || 'all')}&genre=${encodeURIComponent(route.genre)}`)
           : await fetch(
-              `/api/home?genre=${encodeURIComponent(route.genre)}&type=${encodeURIComponent(route.type)}&subtype=${encodeURIComponent(route.subtype || 'all')}&page=${currentPage}`
+              `/api/home?genre=${encodeURIComponent(route.genre)}&type=${encodeURIComponent(route.type)}&subtype=${encodeURIComponent(route.subtype || 'all')}&page=${nextPage}`
             );
-        if (!nextRes.ok) throw new Error('Could not load the next catalog page');
+        if (!nextRes.ok) {
+          const errorData = await nextRes.json();
+          throw new Error(errorData.error || 'Could not load the next catalog page');
+        }
         const nextData = await nextRes.json();
         if (reqId !== routeRequestId) return;
+        currentPage = nextPage;
 
         if (isAnimeTab) {
           const appendAnimePage = (grid, items) => {
@@ -1435,6 +1456,8 @@
         }
       } catch (err) {
         console.error('Load more error:', err);
+        loadStatus.textContent = err.message || 'Could not load more titles. Please try again.';
+        loadLabel.textContent = isAnimeTab ? 'Retry Show More Anime' : 'Retry Show More Titles';
       } finally {
         isLoading = false;
         spinner.classList.add('hidden');
@@ -2800,7 +2823,10 @@
     } catch (err) {
       console.error('Route render failed:', err);
       const errBox = el('div', 'text-center py-20 glass-card rounded-2xl border border-white/10 p-6 max-w-md mx-auto');
-      errBox.innerHTML = '<div class="text-3xl mb-3">⚠️</div><p class="text-sm font-bold text-white mb-2">Unable to load data</p><p class="text-xs text-zinc-400 mb-4">Please check your internet connection and try again.</p>';
+      errBox.innerHTML = '<div class="text-3xl mb-3">⚠️</div><p class="text-sm font-bold text-white mb-2">Unable to load data</p>';
+      const errorMessage = el('p', 'text-xs text-zinc-400 mb-4');
+      errorMessage.textContent = err.message || 'Please check your internet connection and try again.';
+      errBox.appendChild(errorMessage);
       const retry = el('button', 'px-5 py-2 rounded-xl bg-rose-600 text-xs font-bold text-white', { type: 'button' });
       retry.textContent = 'Retry';
       retry.addEventListener('click', handleRouteChange);

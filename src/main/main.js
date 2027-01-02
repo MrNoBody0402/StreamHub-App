@@ -258,6 +258,11 @@ function startLocalServer() {
         return serveStaticFile(res, RENDERER_DIR, 'index.html');
       } catch (err) {
         console.error('Server request error:', err);
+        if (err.statusCode === 429) {
+          return sendJson(res, 429, {
+            error: 'AniList is temporarily limiting requests. Please wait a little while, then try again.',
+          });
+        }
         return sendJson(res, 500, { error: 'Internal server error' });
       }
     };

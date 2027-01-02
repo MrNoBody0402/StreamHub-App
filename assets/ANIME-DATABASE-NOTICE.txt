@@ -1,0 +1,14 @@
+Anime Offline Database
+
+The bundled anime-offline-database.jsonl dataset is provided by
+cedya77/anime-offline-database, continuing the work of
+manami-project/anime-offline-database.
+
+The database is licensed under the Open Database License (ODbL) 1.0:
+https://opendatacommons.org/licenses/odbl/1-0/
+
+The contents are licensed under the Database Contents License (DbCL) 1.0:
+https://opendatacommons.org/licenses/dbcl/1-0/
+
+Source and dataset details:
+https://github.com/cedya77/anime-offline-database
