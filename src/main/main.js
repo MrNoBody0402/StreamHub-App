@@ -156,6 +156,9 @@ function startLocalServer() {
             page: reqUrl.searchParams.get('page') || 1,
             subtype: reqUrl.searchParams.get('subtype') || 'all',
             genre: reqUrl.searchParams.get('genre') || '',
+            genres: reqUrl.searchParams.get('genres') || '',
+            years: reqUrl.searchParams.get('years') || '',
+            sort: reqUrl.searchParams.get('sort') || 'popularity',
           });
           return sendJson(res, 200, data);
         }

@@ -88,6 +88,8 @@ function createMediaCard(item, options = {}) {
       src: resolvedPosterSrc,
       alt: titleText,
       loading: 'lazy',
+      decoding: 'async',
+      fetchpriority: 'low',
     });
     posterBox.appendChild(img);
   } else {

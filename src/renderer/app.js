@@ -83,6 +83,41 @@
       ['supernatural', 'Supernatural'],
     ],
   };
+  const ANIME_FILTER_GENRES = [
+    ['action', 'Action'],
+    ['adventure', 'Adventure'],
+    ['comedy', 'Comedy'],
+    ['crime', 'Crime'],
+    ['drama', 'Drama'],
+    ['ecchi', 'Ecchi'],
+    ['fantasy', 'Fantasy'],
+    ['hentai', 'Hentai'],
+    ['horror', 'Horror'],
+    ['isekai', 'Isekai'],
+    ['mahou_shoujo', 'Mahou Shoujo'],
+    ['mecha', 'Mecha'],
+    ['music', 'Music'],
+    ['mystery', 'Mystery'],
+    ['psychological', 'Psychological'],
+    ['romance', 'Romance'],
+    ['scifi', 'Sci-Fi'],
+    ['sliceoflife', 'Slice of Life'],
+    ['sports', 'Sports'],
+    ['supernatural', 'Supernatural'],
+    ['thriller', 'Thriller'],
+  ];
+  const ANIME_SORT_OPTIONS = [
+    ['popularity', 'Popularity'],
+    ['leastPopular', 'Least Popular'],
+    ['scoreDesc', 'Highest Score'],
+    ['scoreAsc', 'Lowest Score'],
+    ['titleAsc', 'Title A-Z'],
+    ['titleDesc', 'Title Z-A'],
+    ['newest', 'Newest Season'],
+    ['oldest', 'Oldest Season'],
+    ['episodesDesc', 'Most Episodes'],
+    ['episodesAsc', 'Fewest Episodes'],
+  ];
 
   const GENRE_LABELS = {};
   Object.values(GENRE_LISTS).forEach((list) => {
@@ -97,6 +132,8 @@
   }
 
   let activeGenreBarType = null;
+  let animeFilterOpenMenu = null;
+  const animeFilterSearchValues = { genres: '', years: '' };
 
   function renderGenreBar(tabType, activeGenre = '') {
     const genreBar = document.getElementById('genre-bar');
@@ -145,6 +182,10 @@
   let activeCleanup = null;
   let routeRequestId = 0;
   let lastCatalogType = 'all';
+  let lastCatalogPage = 1;
+  let lastRenderedRouteName = null;
+  let lastRenderedRouteHash = null;
+  let catalogReturnState = null;
   let toastTimer = null;
   const PREFERENCE_STORAGE_KEY = 'streamhub_preferences';
   const DEFAULT_PREFERENCES = {
@@ -166,7 +207,25 @@
     const prefs = candidate && typeof candidate === 'object' ? candidate : {};
     return {
       animeAudio: prefs.animeAudio === 'dub' ? 'dub' : 'sub',
-      preferredServer: ['auto', 'vidsrc', '2embed', 'vidlink', 'embedmaster', 'bingeapi', 'megaplay', 'zokoanime', 'vidnest', 'animepahe', 'anisrc'].includes(prefs.preferredServer)
+preferredServer: [
+        'auto',
+        'vidsrc',
+        '2embed',
+        'embedmaster',
+        'bingeapi',
+        'vidlink',
+        'framextv',
+        'megaplay',
+        'beamcube',
+        'anipm',
+        'zokoanime',
+        'vidnest',
+        'strmcx',
+        'animepahe',
+        'anisrc',
+        'anixo',
+        'vidplus',
+      ].includes(prefs.preferredServer)
         ? prefs.preferredServer
         : 'auto',
       rememberContinueWatching: prefs.rememberContinueWatching !== false,
@@ -279,18 +338,24 @@
     return true;
   }
 
-  function getServerProviderId(server) {
+function getServerProviderId(server) {
     const source = String(server?.provider || server?.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     if (source.includes('vidsrc')) return 'vidsrc';
     if (source.includes('2embed')) return '2embed';
-    if (source.includes('vidlink')) return 'vidlink';
     if (source.includes('embedmaster')) return 'embedmaster';
     if (source.includes('bingeapi')) return 'bingeapi';
+    if (source.includes('vidlink')) return 'vidlink';
+    if (source.includes('framextv')) return 'framextv';
     if (source.includes('megaplay')) return 'megaplay';
+    if (source.includes('beamcube')) return 'beamcube';
+    if (source.includes('anipm')) return 'anipm';
     if (source.includes('zokoanime')) return 'zokoanime';
     if (source.includes('vidnest')) return 'vidnest';
+    if (source.includes('strmcx')) return 'strmcx';
     if (source.includes('animepahe')) return 'animepahe';
     if (source.includes('anisrc')) return 'anisrc';
+    if (source.includes('anixo')) return 'anixo';
+    if (source.includes('vidplus')) return 'vidplus';
     return '';
   }
 
@@ -1057,15 +1122,158 @@
 
     const subtype = (params.get('subtype') || 'all').toLowerCase();
     const liststatusRaw = (params.get('liststatus') || 'CURRENT').toUpperCase();
+    const validAnimeGenres = new Set(ANIME_FILTER_GENRES.map(([slug]) => slug));
+    const genres = [...new Set((params.get('genres') || '')
+      .split(',')
+      .map((value) => value.trim().toLowerCase())
+      .filter((value) => validAnimeGenres.has(value)))];
+    const years = [...new Set((params.get('years') || '')
+      .split(',')
+      .map((value) => Number.parseInt(value, 10))
+      .filter((value) => Number.isInteger(value) && value >= 1900 && value <= 2100))];
+    const requestedSort = params.get('sort') || 'popularity';
+    const validSort = ANIME_SORT_OPTIONS.some(([key]) => key === requestedSort);
     return {
       name: 'home',
       query: (params.get('q') || '').trim(),
       genre: (params.get('genre') || '').toLowerCase(),
       type: (params.get('type') || 'all').toLowerCase(),
       subtype: ['all', 'tv', 'movie', 'mylist'].includes(subtype) ? subtype : 'all',
+      genres,
+      years,
+      sort: validSort ? requestedSort : 'popularity',
+      sortExplicit: params.has('sort') && validSort,
       liststatus: ['CURRENT', 'PLANNING', 'COMPLETED'].includes(liststatusRaw) ? liststatusRaw : 'CURRENT',
     };
   }
+
+  function getAnimeFilterQuery(route) {
+    const params = new URLSearchParams();
+    if (route.genre) params.set('genre', route.genre);
+    if (route.genres?.length) params.set('genres', route.genres.join(','));
+    if (route.years?.length) params.set('years', route.years.join(','));
+    if (route.sortExplicit || (route.sort && route.sort !== 'popularity')) params.set('sort', route.sort);
+    return params.toString();
+  }
+
+  function buildAnimeCatalogUrl(route, page = 1) {
+    const params = new URLSearchParams({
+      page: String(page),
+      subtype: route.subtype || 'all',
+    });
+    const filterQuery = getAnimeFilterQuery(route);
+    new URLSearchParams(filterQuery).forEach((value, key) => params.set(key, value));
+    return `/api/anime/catalog?${params.toString()}`;
+  }
+
+  if ('scrollRestoration' in window.history) {
+    window.history.scrollRestoration = 'manual';
+  }
+
+  document.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const watchLink = target?.closest('a[href^="#/watch/"]');
+    if (!watchLink || parseRoute().name !== 'home') return;
+    catalogReturnState = {
+      catalogHash: window.location.hash || '#/',
+      scrollY: window.scrollY,
+      page: lastCatalogPage,
+      watchHash: watchLink.getAttribute('href'),
+    };
+  }, true);
+
+  function createAnimeMultiFilter({ label, key, options, selected, onChange }) {
+    const wrapper = el('div', 'relative min-w-0');
+    const fieldLabel = el('label', 'mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-zinc-400');
+    fieldLabel.textContent = label;
+
+    const trigger = el(
+      'button',
+      'w-full flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-zinc-900/80 px-3 py-2.5 text-left text-xs font-semibold text-zinc-100 transition hover:border-violet-400/40 focus:outline-none focus:ring-2 focus:ring-violet-500/50',
+      { type: 'button', 'aria-expanded': 'false' }
+    );
+    const triggerText = el('span', 'truncate');
+    triggerText.textContent = selected.length ? `${selected.length} selected` : `Select ${label.toLowerCase()}`;
+    const chevron = el('span', 'text-zinc-400');
+    chevron.textContent = '⌄';
+    trigger.append(triggerText, chevron);
+
+    const panel = el(
+      'div',
+      `absolute left-0 top-full z-50 mt-2 w-full min-w-[230px] rounded-xl border border-white/10 bg-zinc-950 p-2 shadow-2xl ${animeFilterOpenMenu === key ? '' : 'hidden'}`,
+      { id: `anime-filter-${key}-menu` }
+    );
+    trigger.setAttribute('aria-controls', panel.id);
+    trigger.setAttribute('aria-expanded', animeFilterOpenMenu === key ? 'true' : 'false');
+
+    const search = el('input', 'mb-2 w-full rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-violet-500/50', {
+      type: 'search',
+      placeholder: `Search ${label.toLowerCase()}`,
+      'aria-label': `Search ${label.toLowerCase()}`,
+    });
+    search.value = animeFilterSearchValues[key] || '';
+    const list = el('div', 'max-h-56 overflow-y-auto');
+    list.setAttribute('role', 'group');
+    list.setAttribute('aria-label', label);
+
+    options.forEach(([value, optionLabel]) => {
+      const row = el('label', 'flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-xs text-zinc-200 transition hover:bg-white/5');
+      const name = el('span', 'truncate');
+      name.textContent = optionLabel;
+      const checkbox = el('input', 'h-4 w-4 shrink-0 accent-violet-500', {
+        type: 'checkbox',
+        value,
+        checked: selected.includes(String(value)) ? 'checked' : undefined,
+      });
+      checkbox.addEventListener('change', () => {
+        const nextSelected = [...list.querySelectorAll('input:checked')].map((input) => input.value);
+        onChange(nextSelected);
+      });
+      row.append(name, checkbox);
+      const searchText = `${optionLabel} ${value}`.toLowerCase();
+      row.dataset.searchText = searchText;
+      list.appendChild(row);
+    });
+
+    search.addEventListener('input', () => {
+      animeFilterSearchValues[key] = search.value;
+      const query = search.value.trim().toLowerCase();
+      list.querySelectorAll('label').forEach((row) => {
+        row.classList.toggle('hidden', !row.dataset.searchText.includes(query));
+      });
+    });
+    search.dispatchEvent(new Event('input'));
+
+    const clearButton = el('button', 'mt-2 w-full rounded-lg border border-white/10 px-2.5 py-2 text-left text-[11px] font-semibold text-zinc-400 transition hover:bg-white/5 hover:text-white', {
+      type: 'button',
+    });
+    clearButton.textContent = `Clear ${label.toLowerCase()}`;
+    clearButton.addEventListener('click', () => onChange([]));
+    panel.append(search, list, clearButton);
+
+    trigger.addEventListener('click', () => {
+      animeFilterOpenMenu = animeFilterOpenMenu === key ? null : key;
+      const isOpen = animeFilterOpenMenu === key;
+      document.querySelectorAll('[id^="anime-filter-"][id$="-menu"]').forEach((menu) => {
+        const open = isOpen && menu === panel;
+        menu.classList.toggle('hidden', !open);
+        const controlledTrigger = document.querySelector(`[aria-controls="${menu.id}"]`);
+        controlledTrigger?.setAttribute('aria-expanded', String(open));
+      });
+    });
+
+    wrapper.append(fieldLabel, trigger, panel);
+    return wrapper;
+  }
+
+  document.addEventListener('click', (event) => {
+    if (!animeFilterOpenMenu || event.target.closest('#anime-filter-panel')) return;
+    animeFilterOpenMenu = null;
+    document.querySelectorAll('[id^="anime-filter-"][id$="-menu"]').forEach((menu) => {
+      menu.classList.add('hidden');
+      document.querySelector(`[aria-controls="${menu.id}"]`)?.setAttribute('aria-expanded', 'false');
+    });
+  });
 
   function updateHeaderHighlight(route) {
     if (route.name === 'home') {
@@ -1116,7 +1324,8 @@
   }
 
   // --- Home / Search / Genre / Anime View ---
-  async function renderHomeView(route, reqId) {
+  async function renderHomeView(route, reqId, restorePageCount = 1, restoreScrollY = null) {
+    lastCatalogPage = 1;
     const isAnimeTab = route.type === 'anime';
     mainEl.replaceChildren(createLoadingState(isAnimeTab ? 'Loading anime catalog...' : 'Loading catalog...'));
 
@@ -1125,7 +1334,7 @@
       : isAnimeTab
         ? route.query
           ? await fetch(`/api/anime/search?q=${encodeURIComponent(route.query)}&subtype=${encodeURIComponent(route.subtype || 'all')}&genre=${encodeURIComponent(route.genre)}`)
-          : await fetch(`/api/anime/catalog?page=1&subtype=${encodeURIComponent(route.subtype || 'all')}&genre=${encodeURIComponent(route.genre)}`)
+          : await fetch(buildAnimeCatalogUrl(route, 1))
         : route.query && route.type === 'all'
           ? await fetch(`/api/search?q=${encodeURIComponent(route.query)}&type=all&limit=60`)
           : await fetch(
@@ -1137,6 +1346,10 @@
     }
     const data = res ? await res.json() : {};
     if (reqId !== routeRequestId) return;
+    const animeFilteredView = isAnimeTab &&
+      route.subtype !== 'mylist' &&
+      !route.query &&
+      Boolean(route.genre || route.genres?.length || route.years?.length || route.sortExplicit || (route.sort && route.sort !== 'popularity'));
 
     const container = el('div', 'animate-fade-in');
 
@@ -1203,7 +1416,7 @@
       titleWrap.append(accentBar, h1, subBadge);
 
       const filterPills = el('div', 'flex items-center gap-1.5 bg-zinc-900/80 p-1 rounded-xl border border-white/10 overflow-x-auto no-scrollbar');
-      const genreSuffix = route.genre ? `&genre=${encodeURIComponent(route.genre)}` : '';
+      const filterQuery = getAnimeFilterQuery(route);
       const tabs = [
         ['all', 'All Anime'],
         ['tv', 'Anime Series'],
@@ -1214,7 +1427,7 @@
         const active = (route.subtype || 'all') === key;
         const href = key === 'mylist'
           ? `#/?type=anime&subtype=mylist&liststatus=${encodeURIComponent(route.liststatus || 'CURRENT')}`
-          : `#/?type=anime${key !== 'all' ? `&subtype=${key}` : ''}${genreSuffix}`;
+          : `#/?type=anime${key !== 'all' ? `&subtype=${key}` : ''}${filterQuery ? `&${filterQuery}` : ''}`;
         const a = el(
           'a',
           `px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
@@ -1240,6 +1453,83 @@
 
       animeHeaderBar.append(titleWrap, filterPills);
       container.appendChild(animeHeaderBar);
+
+      if (route.subtype !== 'mylist' && !route.query) {
+        const selectedGenres = [...new Set([...(route.genres || []), ...(route.genre ? [route.genre] : [])])];
+        const selectedYears = (route.years || []).map(String);
+        const filterPanel = el('section', 'mb-5 rounded-2xl border border-violet-400/20 bg-zinc-900/45 p-3.5 sm:p-4');
+        filterPanel.id = 'anime-filter-panel';
+        const filterPanelHeader = el('div', 'mb-3 flex flex-wrap items-center justify-between gap-2');
+        const filterPanelTitle = el('div');
+        const filterTitle = el('h2', 'text-xs font-bold text-white');
+        filterTitle.textContent = 'Find anime';
+        const filterDescription = el('p', 'mt-0.5 text-[10px] text-zinc-500');
+        filterDescription.textContent = 'Filter the catalog by genre, year, and ranking.';
+        filterPanelTitle.append(filterTitle, filterDescription);
+        const resetFilters = el('button', 'rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-violet-300 transition hover:bg-violet-500/10 hover:text-white', {
+          type: 'button',
+        });
+        resetFilters.textContent = 'Reset filters';
+        resetFilters.addEventListener('click', () => {
+          animeFilterOpenMenu = null;
+          animeFilterSearchValues.genres = '';
+          animeFilterSearchValues.years = '';
+          const params = new URLSearchParams({ type: 'anime' });
+          if (route.subtype && route.subtype !== 'all') params.set('subtype', route.subtype);
+          window.location.hash = `#/?${params.toString()}`;
+        });
+        filterPanelHeader.append(filterPanelTitle, resetFilters);
+
+        const applyAnimeFilters = (next = {}) => {
+          const params = new URLSearchParams({ type: 'anime' });
+          if (route.subtype && route.subtype !== 'all') params.set('subtype', route.subtype);
+          const genres = next.genres ?? selectedGenres;
+          const years = next.years ?? selectedYears;
+          const sort = next.sort ?? route.sort ?? 'popularity';
+          if (genres.length) params.set('genres', [...new Set(genres)].join(','));
+          if (years.length) params.set('years', [...new Set(years)].join(','));
+          params.set('sort', sort);
+          window.location.hash = `#/?${params.toString()}`;
+        };
+        const genreFilter = createAnimeMultiFilter({
+          label: 'Genres',
+          key: 'genres',
+          options: ANIME_FILTER_GENRES,
+          selected: selectedGenres,
+          onChange: (genres) => applyAnimeFilters({ genres }),
+        });
+        const yearOptions = (data.availableYears || []).map((year) => [String(year), String(year)]);
+        const yearFilter = createAnimeMultiFilter({
+          label: 'Years',
+          key: 'years',
+          options: yearOptions,
+          selected: selectedYears,
+          onChange: (years) => applyAnimeFilters({ years }),
+        });
+        const sortWrap = el('div', 'min-w-0');
+        const sortLabel = el('label', 'mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-zinc-400', {
+          for: 'anime-sort-select',
+        });
+        sortLabel.textContent = 'Sort By';
+        const sortSelect = el('select', 'w-full rounded-xl border border-white/10 bg-zinc-900/80 px-3 py-2.5 text-xs font-semibold text-zinc-100 transition hover:border-violet-400/40 focus:outline-none focus:ring-2 focus:ring-violet-500/50', {
+          id: 'anime-sort-select',
+          'aria-label': 'Sort anime by',
+        });
+        ANIME_SORT_OPTIONS.forEach(([value, label]) => {
+          const option = el('option', '', { value });
+          option.textContent = label;
+          option.selected = (route.sort || 'popularity') === value;
+          sortSelect.appendChild(option);
+        });
+        sortSelect.addEventListener('change', () => applyAnimeFilters({ sort: sortSelect.value }));
+        sortWrap.append(sortLabel, sortSelect);
+
+        const filterGrid = el('div', 'grid grid-cols-1 gap-3 sm:grid-cols-3');
+        filterGrid.append(genreFilter, yearFilter, sortWrap);
+        filterPanel.append(filterPanelHeader, filterGrid);
+        container.appendChild(filterPanel);
+      }
+
       container.appendChild(buildAniListAccountBar(route));
       const catalogNotice = el('p', 'mb-5 text-[10px] text-zinc-500');
       catalogNotice.textContent = 'Anime catalog data: cedya77/anime-offline-database and manami-project (ODbL/DbCL). Artwork and playback require internet.';
@@ -1253,13 +1543,13 @@
     }
 
     // Continue Watching (filtered strictly to match active tab!)
-    if (data.mode === 'home' || data.mode === 'anime') {
+    if ((data.mode === 'home' || data.mode === 'anime') && !animeFilteredView) {
       const cwSection = buildContinueWatchingSection(route.type, route.subtype);
       if (cwSection) container.appendChild(cwSection);
     }
 
     // Hero Banner (default view and anime view)
-    if ((data.mode === 'home' || data.mode === 'anime') && data.heroItem) {
+    if ((data.mode === 'home' || data.mode === 'anime') && data.heroItem && !animeFilteredView) {
       container.appendChild(buildHeroBanner(data.heroItem, data.heroType, data.mode === 'anime'));
     }
 
@@ -1276,6 +1566,7 @@
     let trendingAnimeGrid = null;
     let popularAnimeGrid = null;
     let topAnimeGrid = null;
+    let filteredAnimeGrid = null;
     const seenMovieIds = new Set();
     const seenShowIds = new Set();
     const appendUniqueCard = (grid, seenSet, item, cardOpts) => {
@@ -1285,43 +1576,75 @@
     };
 
     if (data.mode === 'anime') {
-      const isOfflineCatalog = data.catalogSource === 'offline';
-      const animeSections = [
-        {
-          key: 'trending',
-          title: isOfflineCatalog ? 'Recently released anime' : 'Trending anime',
-          description: isOfflineCatalog ? 'Recent seasons from the bundled anime catalog.' : 'Trending titles on AniList.',
-          items: data.trendingAnime,
-          setGrid: (grid) => { trendingAnimeGrid = grid; },
-        },
-        {
-          key: 'popular',
-          title: isOfflineCatalog ? 'Widely cross-referenced anime' : 'Popular anime',
-          description: isOfflineCatalog ? 'Titles matched across the most catalog sources.' : 'Popular titles on AniList.',
-          items: data.popularAnime,
-          setGrid: (grid) => { popularAnimeGrid = grid; },
-        },
-        {
-          key: 'topRated',
-          title: 'Top-rated anime',
-          description: isOfflineCatalog ? 'Highest-scored titles in the bundled anime catalog.' : 'Highest-scoring titles on AniList.',
-          items: data.topAnime,
-          setGrid: (grid) => { topAnimeGrid = grid; },
-        },
-      ];
-      const preferredSection = animeSections.find((section) => section.key === appPreferences.defaultAnimeSection);
-      const orderedSections = [preferredSection, ...animeSections.filter((section) => section !== preferredSection)];
-      orderedSections.forEach((section) => {
-        const visibleAnime = (section.items || []).filter(shouldShowAnime);
-        if (visibleAnime.length === 0) return;
-        const sectionEl = el('section', 'mb-10 sm:mb-12');
-        sectionEl.appendChild(createSectionHeading(section.title, section.description));
-        const grid = el('div', 'media-grid');
-        section.setGrid(grid);
-        visibleAnime.forEach((anime) => grid.appendChild(createMediaCard(anime, createAnimeCardOptions(anime, anime.media_type))));
-        sectionEl.appendChild(grid);
-        container.appendChild(sectionEl);
-      });
+      if (animeFilteredView) {
+        const results = data.filteredAnime || [];
+        const resultHeader = el('div', 'mb-4 flex flex-wrap items-center justify-between gap-2');
+        const resultTitle = el('h2', 'text-lg font-display font-bold text-white');
+        resultTitle.textContent = 'Filtered anime';
+        resultHeader.appendChild(resultTitle);
+        const resultCount = el('span', 'text-xs font-semibold text-zinc-400');
+        resultCount.textContent = `${Number(data.totalResults || 0).toLocaleString()} titles`;
+        resultHeader.appendChild(resultCount);
+        container.appendChild(resultHeader);
+        const visibleResults = results.filter(shouldShowAnime);
+        if (results.length > 0) {
+          filteredAnimeGrid = el('div', 'media-grid');
+          const fragment = document.createDocumentFragment();
+          visibleResults.forEach((anime) => {
+            fragment.appendChild(createMediaCard(anime, createAnimeCardOptions(anime, anime.media_type)));
+          });
+          filteredAnimeGrid.appendChild(fragment);
+          container.appendChild(filteredAnimeGrid);
+        } else {
+          const empty = el('div', 'rounded-2xl border border-white/5 bg-zinc-900/50 p-8 text-center');
+          const message = el('p', 'text-sm font-semibold text-zinc-200');
+          message.textContent = 'No anime matches these filters.';
+          const hint = el('p', 'mt-1 text-xs text-zinc-500');
+          hint.textContent = 'Try removing a genre or year, or choose a different sort.';
+          empty.append(message, hint);
+          container.appendChild(empty);
+        }
+      } else {
+        const isOfflineCatalog = data.catalogSource === 'offline';
+        const animeSections = [
+          {
+            key: 'trending',
+            title: isOfflineCatalog ? 'Recently released anime' : 'Trending anime',
+            description: isOfflineCatalog ? 'Recent seasons from the bundled anime catalog.' : 'Trending titles on AniList.',
+            items: data.trendingAnime,
+            setGrid: (grid) => { trendingAnimeGrid = grid; },
+          },
+          {
+            key: 'popular',
+            title: isOfflineCatalog ? 'Widely cross-referenced anime' : 'Popular anime',
+            description: isOfflineCatalog ? 'Titles matched across the most catalog sources.' : 'Popular titles on AniList.',
+            items: data.popularAnime,
+            setGrid: (grid) => { popularAnimeGrid = grid; },
+          },
+          {
+            key: 'topRated',
+            title: 'Top-rated anime',
+            description: isOfflineCatalog ? 'Highest-scored titles in the bundled anime catalog.' : 'Highest-scoring titles on AniList.',
+            items: data.topAnime,
+            setGrid: (grid) => { topAnimeGrid = grid; },
+          },
+        ];
+        const preferredSection = animeSections.find((section) => section.key === appPreferences.defaultAnimeSection);
+        const orderedSections = [preferredSection, ...animeSections.filter((section) => section !== preferredSection)];
+        orderedSections.forEach((section) => {
+          const visibleAnime = (section.items || []).filter(shouldShowAnime);
+          if (visibleAnime.length === 0) return;
+          const sectionEl = el('section', 'mb-10 sm:mb-12');
+          sectionEl.appendChild(createSectionHeading(section.title, section.description));
+          const grid = el('div', 'media-grid');
+          const fragment = document.createDocumentFragment();
+          section.setGrid(grid);
+          visibleAnime.forEach((anime) => fragment.appendChild(createMediaCard(anime, createAnimeCardOptions(anime, anime.media_type))));
+          grid.appendChild(fragment);
+          sectionEl.appendChild(grid);
+          container.appendChild(sectionEl);
+        });
+      }
     } else if (data.mode === 'home') {
       const wantMovies = route.type === 'all' || route.type === 'movie';
       const wantShows = route.type === 'all' || route.type === 'tv';
@@ -1371,6 +1694,8 @@
     let currentPage = 1;
     let isLoading = false;
     let hasMore = true;
+    const targetPage = Math.max(1, Number.parseInt(restorePageCount, 10) || 1);
+    let isRestoringPages = targetPage > 1;
 
     const loadWrap = el('div', 'mt-8 mb-6 text-center flex flex-col items-center justify-center gap-3');
     const loadBtn = el(
@@ -1386,7 +1711,9 @@
     const loadStatus = el('span', 'text-xs text-amber-300');
     loadStatus.setAttribute('role', 'status');
     loadWrap.append(loadBtn, loadStatus);
-    container.appendChild(loadWrap);
+    if (!animeFilteredView || data.hasMore) {
+      container.appendChild(loadWrap);
+    }
 
     const loadNextPage = async () => {
       if (isLoading || !hasMore) return;
@@ -1398,7 +1725,7 @@
 
       try {
         const nextRes = isAnimeTab
-          ? await fetch(`/api/anime/catalog?page=${nextPage}&subtype=${encodeURIComponent(route.subtype || 'all')}&genre=${encodeURIComponent(route.genre)}`)
+          ? await fetch(buildAnimeCatalogUrl(route, nextPage))
           : await fetch(
               `/api/home?genre=${encodeURIComponent(route.genre)}&type=${encodeURIComponent(route.type)}&subtype=${encodeURIComponent(route.subtype || 'all')}&page=${nextPage}`
             );
@@ -1409,13 +1736,31 @@
         const nextData = await nextRes.json();
         if (reqId !== routeRequestId) return;
         currentPage = nextPage;
+        lastCatalogPage = currentPage;
 
         if (isAnimeTab) {
+          if (animeFilteredView) {
+            const fragment = document.createDocumentFragment();
+            (nextData.filteredAnime || []).filter(shouldShowAnime).forEach((anime) => {
+              fragment.appendChild(createMediaCard(anime, createAnimeCardOptions(anime, anime.media_type)));
+            });
+            filteredAnimeGrid?.appendChild(fragment);
+            if (nextData.hasMore && (nextData.filteredAnime || []).length > 0) {
+              return;
+            }
+            hasMore = false;
+            loadLabel.textContent = 'No More Titles Available';
+            loadBtn.classList.add('opacity-60', 'pointer-events-none');
+            return;
+          }
+
           const appendAnimePage = (grid, items) => {
             if (!grid) return;
+            const fragment = document.createDocumentFragment();
             (items || []).filter(shouldShowAnime).forEach((anime) => {
-              grid.appendChild(createMediaCard(anime, createAnimeCardOptions(anime, anime.media_type)));
+              fragment.appendChild(createMediaCard(anime, createAnimeCardOptions(anime, anime.media_type)));
             });
+            grid.appendChild(fragment);
           };
           const hasMoreAnime = ['trendingAnime', 'popularAnime', 'topAnime']
             .some((key) => Array.isArray(nextData[key]) && nextData[key].some(shouldShowAnime));
@@ -1466,15 +1811,39 @@
 
     loadBtn.addEventListener('click', loadNextPage);
 
-    const onScroll = () => {
-      if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 600) {
-        loadNextPage();
-      }
-    };
-    window.addEventListener('scroll', onScroll);
-    activeCleanup = () => window.removeEventListener('scroll', onScroll);
+    let loadObserver = null;
+    if ('IntersectionObserver' in window) {
+      loadObserver = new IntersectionObserver((entries) => {
+        if (!isRestoringPages && entries.some((entry) => entry.isIntersecting)) {
+          loadNextPage();
+        }
+      }, { rootMargin: '600px 0px' });
+      loadObserver.observe(loadWrap);
+      activeCleanup = () => loadObserver.disconnect();
+    } else {
+      const onScroll = () => {
+        if (isRestoringPages) return;
+        if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 600) {
+          loadNextPage();
+        }
+      };
+      window.addEventListener('scroll', onScroll, { passive: true });
+      activeCleanup = () => window.removeEventListener('scroll', onScroll);
+    }
 
     mainEl.replaceChildren(container);
+    if (restoreScrollY !== null) {
+      window.scrollTo({ top: restoreScrollY, behavior: 'instant' });
+    }
+    while (currentPage < targetPage && hasMore) {
+      const previousPage = currentPage;
+      await loadNextPage();
+      if (restoreScrollY !== null) {
+        window.scrollTo({ top: restoreScrollY, behavior: 'instant' });
+      }
+      if (currentPage === previousPage) break;
+    }
+    isRestoringPages = false;
   }
 
   function buildHeroBanner(heroItem, heroType, isAnime = false) {
@@ -1658,7 +2027,10 @@
     const wrapper = el('div', 'max-w-[1500px] mx-auto py-1 animate-fade-in');
 
     // Back link
-    const backHref = isAnime && lastCatalogType === 'anime' ? '#/?type=anime' : lastCatalogType && lastCatalogType !== 'all' ? `#/?type=${encodeURIComponent(lastCatalogType)}` : '#/';
+    const savedBackHref = catalogReturnState?.watchHash === window.location.hash
+      ? catalogReturnState.catalogHash
+      : null;
+    const backHref = savedBackHref || (isAnime && lastCatalogType === 'anime' ? '#/?type=anime' : lastCatalogType && lastCatalogType !== 'all' ? `#/?type=${encodeURIComponent(lastCatalogType)}` : '#/');
     const backLabelText = isAnime && lastCatalogType === 'anime' ? 'Back to Anime' : 'Back to Catalog';
     const backLink = el('a', 'inline-flex items-center gap-2 text-zinc-400 hover:text-white transition duration-200 text-xs font-semibold mb-4 group', { href: backHref });
     backLink.innerHTML = `<svg class="w-4 h-4 transform group-hover:-translate-x-1 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"/></svg><span>${backLabelText}</span>`;
@@ -2249,13 +2621,21 @@
       };
 
       loadBtn.addEventListener('click', loadNext);
-      const onScroll = () => {
-        if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 500) {
-          loadNext();
-        }
-      };
-      window.addEventListener('scroll', onScroll);
-      activeCleanup = () => window.removeEventListener('scroll', onScroll);
+      if ('IntersectionObserver' in window) {
+        const observer = new IntersectionObserver((entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) loadNext();
+        }, { rootMargin: '500px 0px' });
+        observer.observe(loadWrap);
+        activeCleanup = () => observer.disconnect();
+      } else {
+        const onScroll = () => {
+          if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 500) {
+            loadNext();
+          }
+        };
+        window.addEventListener('scroll', onScroll, { passive: true });
+        activeCleanup = () => window.removeEventListener('scroll', onScroll);
+      }
     }
 
     mainEl.replaceChildren(wrapper);
@@ -2797,6 +3177,38 @@
 
   // --- Router Dispatcher ---
   async function handleRouteChange() {
+    const route = parseRoute();
+    const currentHash = window.location.hash || '#/';
+    const previousRouteName = lastRenderedRouteName;
+    let restoreScrollY = null;
+    let restorePageCount = 1;
+
+    if (route.name === 'watch') {
+      if (previousRouteName === 'home' &&
+          (!catalogReturnState || catalogReturnState.catalogHash !== lastRenderedRouteHash)) {
+        catalogReturnState = {
+          catalogHash: lastRenderedRouteHash || '#/',
+          scrollY: window.scrollY,
+          page: lastCatalogPage,
+          watchHash: currentHash,
+        };
+      } else if (previousRouteName === 'watch' && catalogReturnState) {
+        catalogReturnState.watchHash = currentHash;
+      }
+      if (catalogReturnState) catalogReturnState.watchHash = currentHash;
+    } else if (route.name === 'home' &&
+               previousRouteName === 'watch' &&
+               catalogReturnState?.catalogHash === currentHash) {
+      restoreScrollY = catalogReturnState.scrollY;
+      restorePageCount = catalogReturnState.page || 1;
+      catalogReturnState = null;
+    } else if (route.name !== 'watch') {
+      catalogReturnState = null;
+    }
+
+    lastRenderedRouteName = route.name;
+    lastRenderedRouteHash = currentHash;
+
     if (typeof activeCleanup === 'function') {
       activeCleanup();
       activeCleanup = null;
@@ -2805,7 +3217,6 @@
     window.scrollTo({ top: 0, behavior: 'instant' });
 
     const reqId = ++routeRequestId;
-    const route = parseRoute();
     updateHeaderHighlight(route);
 
     try {
@@ -2818,7 +3229,7 @@
       } else if (route.name === 'calendar') {
         await renderCalendarView(route, reqId);
       } else {
-        await renderHomeView(route, reqId);
+        await renderHomeView(route, reqId, restorePageCount, restoreScrollY);
       }
     } catch (err) {
       console.error('Route render failed:', err);
@@ -2832,6 +3243,14 @@
       retry.addEventListener('click', handleRouteChange);
       errBox.appendChild(retry);
       mainEl.replaceChildren(errBox);
+    } finally {
+      if (restoreScrollY !== null) {
+        window.requestAnimationFrame(() => {
+          if (reqId === routeRequestId) {
+            window.scrollTo({ top: restoreScrollY, behavior: 'instant' });
+          }
+        });
+      }
     }
   }
 

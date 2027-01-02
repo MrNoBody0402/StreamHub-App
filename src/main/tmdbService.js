@@ -234,35 +234,46 @@ function getServers(mediaType, tmdbId, season = 1, episode = 1) {
   if (mediaType === 'movie') {
     return [
       { name: 'Server 1 (VidSrc.me)', url: `https://vidsrc.me/embed/movie/${tmdbId}` },
-      { name: 'Server 2 (2Embed)', url: `https://www.2embed.cc/embed/${tmdbId}` },
+            {
+        name: 'Server 2 (FrameXTV)',
+        provider: 'FrameXTV',
+        url: `https://framextv.app/embed/${tmdbId}`,
+      },
+      { name: 'Server 3 (2Embed)', url: `https://www.2embed.cc/embed/${tmdbId}` },
       {
-        name: 'Server 3 (EmbedMaster)',
+        name: 'Server 4 (EmbedMaster)',
         provider: 'EmbedMaster',
         url: `https://embedmaster.link/movie/${tmdbId}?skin=onyx&welcome_page=on&autoplay=off`,
       },
       {
-        name: 'Server 4 (BingeAPI)',
+        name: 'Server 5 (BingeAPI)',
         provider: 'BingeAPI',
         url: `https://bingeapi.st/embed/movie/${tmdbId}`,
       },
-      { name: 'Server 5 (VidLink)', url: `https://vidlink.pro/movie/${tmdbId}` }
+      { name: 'Server 6 (VidLink)', url: `https://vidlink.pro/movie/${tmdbId}` },
+
     ];
   }
   return [
     { name: 'Server 1 (VidSrc.me)', url: `https://vidsrc.me/embed/tv/${tmdbId}/${season}/${episode}` },
-    { name: 'Server 2 (2Embed)', url: `https://www.2embed.cc/embedtv/${tmdbId}&s=${season}&e=${episode}` },
-
+        {
+      name: 'Server 2 (FrameXTV)',
+      provider: 'FrameXTV',
+      url: `https://framextv.app/embed/${tmdbId}/${season}/${episode}`,
+    },
+    { name: 'Server 3 (2Embed)', url: `https://www.2embed.cc/embedtv/${tmdbId}&s=${season}&e=${episode}` },
     {
-      name: 'Server 3 (EmbedMaster)',
+      name: 'Server 4 (EmbedMaster)',
       provider: 'EmbedMaster',
       url: `https://embedmaster.link/tv/${tmdbId}/${season}/${episode}?skin=onyx&welcome_page=on&autoplay=off`,
     },
     {
-      name: 'Server 4 (BingeAPI)',
+      name: 'Server 5 (BingeAPI)',
       provider: 'BingeAPI',
       url: `https://bingeapi.st/embed/tv/${tmdbId}/${season}/${episode}`,
     },
-    { name: 'Server 5 (VidLink)', url: `https://vidlink.pro/tv/${tmdbId}/${season}/${episode}` }
+    { name: 'Server 6 (VidLink)', url: `https://vidlink.pro/tv/${tmdbId}/${season}/${episode}` },
+
   ];
 }
 

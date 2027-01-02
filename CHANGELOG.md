@@ -1,5 +1,22 @@
 # Changelog
 
+## StreamHUB 1.3.1
+
+### Added
+- Advanced anime filtering with searchable genre and year menus.
+- Sorting for popularity, score, title, release year, and episode count.
+- FrameXTV as a new movie and TV streaming provider.
+- Improved filtered-anime result counts and pagination.
+
+### Improved
+- Anime catalog navigation now preserves filters, loaded pages, scroll position, and the correct return page when opening a title.
+- Expanded anime genre coverage, including Ecchi, Horror, Hentai, Music, Psychological, and Thriller.
+- Refined movie and TV server provider selection.
+- Improved scrolling and catalog responsiveness by using intersection-based loading, batched card rendering, lazy poster decoding, and off-screen card rendering optimizations.
+
+### Fixed
+- Improved catalog filtering and result consistency for the bundled anime database.
+
 ## StreamHUB 1.3.0
 
 ### Changed

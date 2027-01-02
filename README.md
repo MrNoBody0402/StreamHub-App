@@ -19,15 +19,22 @@ The dataset is attributed to [cedya77/anime-offline-database](https://github.com
 ## Output Executables (`dist/`)
 
 After building, you'll find:
-- `dist/StreamHUB-1.3.0-Setup.exe` — Windows installer (adds Desktop & Start Menu shortcuts).
+- `dist/StreamHUB-1.3.1-Setup.exe` — Windows installer (adds Desktop & Start Menu shortcuts).
 
 ## Download
 
-[Download StreamHUB v1.3.0 for Windows](https://github.com/MrNoBody0402/StreamHub-App/releases/download/v1.3.0/StreamHUB-1.3.0-Setup.exe) · [Release notes and all downloads](https://github.com/MrNoBody0402/StreamHub-App/releases/tag/v1.3.0)
+[Download StreamHUB v1.3.1 for Windows](https://github.com/MrNoBody0402/StreamHub-App/releases/download/v1.3.1/StreamHUB-1.3.1-Setup.exe) · [Release notes and all downloads](https://github.com/MrNoBody0402/StreamHub-App/releases/tag/v1.3.1)
 
-The release includes the Setup installer only (no portable executable). Existing installed versions can use the in-app updater to download and launch the v1.3.0 Setup installer.
+The release includes the Setup installer only (no portable executable). Existing installed versions can use the in-app updater to download and launch the v1.3.1 Setup installer.
 
 ## Patch Notes
+
+### StreamHUB v1.3.1
+
+- Added advanced anime filters for genres and release years, plus multiple sorting options.
+- Added FrameXTV as a movie and TV streaming provider.
+- Improved catalog navigation, scroll restoration, filtering, and pagination.
+- Improved app responsiveness with batched rendering, lazy poster decoding, off-screen rendering optimization, and lower-cost infinite loading.
 
 ### StreamHUB v1.3.0
 

@@ -16,16 +16,35 @@ const ANIME_FILTERS = {
   comedy: { genres: ['Comedy'] },
   crime: { tags: ['Crime'] },
   drama: { genres: ['Drama'] },
+  ecchi: { genres: ['Ecchi'] },
   fantasy: { genres: ['Fantasy'] },
+  hentai: { genres: ['Hentai'] },
+  horror: { genres: ['Horror'] },
   isekai: { tags: ['Isekai'] },
+  mahou_shoujo: { genres: ['Mahou Shoujo'] },
   mecha: { genres: ['Mecha'] },
+  music: { genres: ['Music'] },
   mystery: { genres: ['Mystery'] },
+  psychological: { genres: ['Psychological'] },
   romance: { genres: ['Romance'] },
   scifi: { genres: ['Sci-Fi'] },
   sliceoflife: { genres: ['Slice of Life'] },
   sports: { genres: ['Sports'] },
   supernatural: { genres: ['Supernatural'] },
+  thriller: { genres: ['Thriller'] },
 };
+const ANIME_CATALOG_SORTS = new Set([
+  'popularity',
+  'leastPopular',
+  'scoreDesc',
+  'scoreAsc',
+  'titleAsc',
+  'titleDesc',
+  'newest',
+  'oldest',
+  'episodesDesc',
+  'episodesAsc',
+]);
 
 function isAnimeMedia(media) {
   return Boolean(
@@ -117,7 +136,7 @@ function normalizeAnimeTag(tag) {
   return String(tag).toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-function filterOfflineAnimeCatalog(anime, subtype, genre) {
+function filterOfflineAnimeCatalog(anime, subtype, genre, genres = [], years = []) {
   const formatMap = {
     all: ['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA'],
     movie: ['MOVIE'],
@@ -125,10 +144,19 @@ function filterOfflineAnimeCatalog(anime, subtype, genre) {
   };
   const formats = formatMap[subtype] || formatMap.all;
   const filters = ANIME_FILTERS[String(genre).toLowerCase()] || {};
-  const requestedTags = [...(filters.genres || []), ...(filters.tags || [])].map(normalizeAnimeTag);
+  const requestedTags = new Set([
+    ...(filters.genres || []),
+    ...(filters.tags || []),
+    ...genres.flatMap((key) => {
+      const genreFilters = ANIME_FILTERS[String(key).toLowerCase()];
+      return genreFilters ? [...(genreFilters.genres || []), ...(genreFilters.tags || [])] : [key];
+    }),
+  ].map(normalizeAnimeTag));
+  const requestedYears = new Set(years);
   return anime.filter((item) =>
     formats.includes(item.format) &&
-    (requestedTags.length === 0 || item.tags.some((tag) => requestedTags.includes(normalizeAnimeTag(tag))))
+    (requestedTags.size === 0 || item.tags.some((tag) => requestedTags.has(normalizeAnimeTag(tag)))) &&
+    (requestedYears.size === 0 || requestedYears.has(Number(item.year)))
   );
 }
 
@@ -207,11 +235,19 @@ function mergeAdultMedia(regularMedia = [], adultMedia = [], sortBy = '') {
   return merged;
 }
 
-async function getAnimeCatalog({ page = 1, subtype = 'all', genre = '' } = {}) {
+async function getAnimeCatalog({ page = 1, subtype = 'all', genre = '', genres = [], years = [], sort = 'popularity' } = {}) {
   const safePage = Math.max(1, Number.parseInt(page, 10) || 1);
   const genreKey = String(genre).toLowerCase();
   const subtypeKey = ['all', 'movie', 'tv'].includes(subtype) ? subtype : 'all';
-  const getCacheKey = (pageNumber) => `${pageNumber}:${subtypeKey}:${genreKey}`;
+  const genreKeys = [...new Set((Array.isArray(genres) ? genres : String(genres).split(','))
+    .map((value) => String(value).trim().toLowerCase())
+    .filter((value) => value && value.length <= 40))].slice(0, 50);
+  const yearValues = [...new Set((Array.isArray(years) ? years : String(years).split(','))
+    .map((value) => Number.parseInt(String(value), 10))
+    .filter((value) => Number.isInteger(value) && value >= 1900 && value <= 2100))].slice(0, 150);
+  const sortKey = ANIME_CATALOG_SORTS.has(sort) ? sort : 'popularity';
+  const getCacheKey = (pageNumber) =>
+    `${pageNumber}:${subtypeKey}:${genreKey}:${genreKeys.join(',')}:${yearValues.join(',')}:${sortKey}`;
   const cacheKey = getCacheKey(safePage);
   const cached = animeCatalogCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.data;
@@ -220,9 +256,25 @@ async function getAnimeCatalog({ page = 1, subtype = 'all', genre = '' } = {}) {
   if (pendingRequest) return pendingRequest;
 
   const request = getOfflineAnimeCatalog().then((catalog) => {
-    const items = filterOfflineAnimeCatalog(catalog, subtypeKey, genre);
+    const items = filterOfflineAnimeCatalog(catalog, subtypeKey, genreKey, genreKeys, yearValues);
     const start = (safePage - 1) * OFFLINE_ANIME_PAGE_SIZE;
     const end = start + OFFLINE_ANIME_PAGE_SIZE;
+    const popularity = (item) => item.sourceCount || item.popularity || 0;
+    const byScore = (a, b) => (b.vote_average || 0) - (a.vote_average || 0);
+    const byTitle = (a, b) => a.title.localeCompare(b.title);
+    const compareSort = {
+      popularity: (a, b) => popularity(b) - popularity(a) || byScore(a, b) || byTitle(a, b),
+      leastPopular: (a, b) => popularity(a) - popularity(b) || byScore(a, b) || byTitle(a, b),
+      scoreDesc: (a, b) => byScore(a, b) || popularity(b) - popularity(a) || byTitle(a, b),
+      scoreAsc: (a, b) => (a.vote_average || 0) - (b.vote_average || 0) || byTitle(a, b),
+      titleAsc: byTitle,
+      titleDesc: (a, b) => byTitle(b, a),
+      newest: (a, b) => (b.year || 0) - (a.year || 0) || byTitle(a, b),
+      oldest: (a, b) => (a.year || 0) - (b.year || 0) || byTitle(a, b),
+      episodesDesc: (a, b) => (b.episodes || 0) - (a.episodes || 0) || byTitle(a, b),
+      episodesAsc: (a, b) => (a.episodes || 0) - (b.episodes || 0) || byTitle(a, b),
+    };
+    const sortedItems = [...items].sort(compareSort[sortKey]);
     const pageByRanking = (compare) => {
       const regular = items.filter((item) => !item.isAdult).sort(compare).slice(start, end);
       const adult = items.filter((item) => item.isAdult).sort(compare).slice(start, end);
@@ -245,6 +297,11 @@ async function getAnimeCatalog({ page = 1, subtype = 'all', genre = '' } = {}) {
       typeFilter: 'anime',
       subtype: subtypeKey,
       catalogSource: 'offline',
+      filteredAnime: sortedItems.slice(start, end),
+      totalResults: sortedItems.length,
+      hasMore: end < sortedItems.length,
+      availableYears: [...new Set(catalog.map((item) => item.year).filter(Number.isInteger))]
+        .sort((a, b) => b - a),
       trendingAnime: pageByRanking(compareRecent),
       popularAnime: pageByRanking(compareCrossListed),
       topAnime: pageByRanking(compareScore),
